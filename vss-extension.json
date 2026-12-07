@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "name": "Sprint Team Pulse",
   "description": "Read-only Sprint burndowns for each team member, with daily and hourly workload changes.",
-  "public": false,
+  "public": true,
   "icons": { "default": "resources/icon.png" },
   "tags": ["sprint", "burndown", "dashboard", "team", "agile"],
   "content": {

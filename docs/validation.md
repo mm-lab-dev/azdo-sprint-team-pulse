@@ -9,7 +9,7 @@ Date: 2026-12-07 (Japan). Environment: Windows, Node 22.23.4, npm 10.9.9.
 - Five Chromium browser tests passed: dependent configuration validation, preview, save/restore, Japanese/English display, hourly drill-down, table rendering and responsive widget plots, including the SDK contract checks below.
 - SDK contract simulation: configuration-change payload, valid/invalid save, repair of malformed settings and live repository load/reload using synthetic API responses. This caught and fixed a browser-native fetch binding error.
 - Synthetic-only README screenshots and listing PNG assets.
-- Private VSIX packaging with `mm-lab` publisher, matching package/manifest version and allowlisted content.
+- Public-listing VSIX packaging (`public: true`) with `mm-lab` publisher, matching package/manifest version and allowlisted content. Marketplace upload/publication has not been performed.
 - Dependency audit: zero reported vulnerabilities, including development dependencies.
 - Publication review: separate Japanese/English README files retained; language, changelog and development links removed from both. Internal investigation notes removed. Repository-name/reference scanning found no matches in the 76 tracked files or the 24 archive entries. Sample images use synthetic data.
 
