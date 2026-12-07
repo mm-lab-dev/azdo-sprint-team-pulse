@@ -11,7 +11,27 @@ Date: 2026-12-07 (Japan). Environment: Windows, Node 22.23.4, npm 10.9.9.
 - Synthetic-only README screenshots and listing PNG assets.
 - Public-listing VSIX packaging (`public: true`) with `mm-lab` publisher, matching package/manifest version and allowlisted content. Marketplace upload/publication has not been performed.
 - Dependency audit: zero reported vulnerabilities, including development dependencies.
-- Publication review: separate Japanese/English README files retained; language, changelog and development links removed from both. Internal investigation notes removed. Repository-name/reference scanning found no matches in the 76 tracked files or the 24 archive entries. Sample images use synthetic data.
+- Listing review: separate Japanese/English README files retained. Overview, dashboard, configuration and hourly screenshots were visually reviewed and use synthetic data.
+
+## Candidate verified on 2026-12-07
+
+- Version: `0.1.0`; publisher: `mm-lab`; extension ID: `azdo-sprint-team-pulse`; public-listing manifest.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.0.vsix` (391,721 bytes, 20 files).
+- SHA-256: `081f00ef5e7de340327146bf7726f20d35552ca3fb93bf0c7d2358502f4f2277`.
+- `npm run check`: 106 tests passed, TypeScript checking and production build passed.
+- `npm run test:e2e`: 5 Chromium tests passed. The initial run could not launch because the repository-local browser was absent; `npx playwright install chromium` installed it under `.cache/playwright`, then the complete suite passed.
+- `npm run format:check`: passed.
+- `npm audit --json`: zero reported vulnerabilities across production and development dependencies.
+- `npm run package:vsix`: passed; all 20 archive files matched the allowlisted source content, required metadata was present and the package identity matched the manifest.
+- `Get-FileHash` independently matched the inspection report SHA-256.
+
+The application code and version are unchanged. CI now retains the inspection report alongside the VSIX; publishing instructions include archive-hash verification and candidate handoff.
+
+## Real-host acceptance record
+
+Status: **pending**. No Marketplace upload or publication was performed.
+
+Before public release, record the tester, test date, exact candidate SHA-256, Azure DevOps host, browser/version and results for every check in [TESTING](../TESTING.md). Include failures and their resolutions; a rebuilt archive needs a new hash and acceptance record.
 
 The exact commands are maintained in [development](development.md). Package checksums and browser failure artifacts are written under ignored `artifacts/`.
 

@@ -31,5 +31,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: sprint-team-pulse-vsix
-          path: artifacts/*.vsix
+          path: |
+            artifacts/*.vsix
+            artifacts/release-inspection.json
           if-no-files-found: error

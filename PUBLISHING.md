@@ -8,6 +8,14 @@ Publisher: `mm-lab`. Extension ID: `azdo-sprint-team-pulse`. Initial version: `0
 3. Complete the real-host acceptance checks before uploading the public package. If an isolated private validation package is needed, build it with a separate validation publisher/extension identity.
 4. After acceptance, update package/manifest/changelog together as needed, then explicitly upload/publish the approved public VSIX. Packaging alone never uploads it.
 
+## Candidate handoff
+
+- Upload candidate: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.0.vsix`.
+- Archive inventory, size, identity and SHA-256: `artifacts/release-inspection.json`. CI includes this report alongside the VSIX in the `sprint-team-pulse-vsix` artifact.
+- Check the actual archive hash with `Get-FileHash artifacts/mm-lab.azdo-sprint-team-pulse-0.1.0.vsix -Algorithm SHA256` and compare it with the report before upload.
+- Record real-host acceptance results against that exact hash in `docs/validation.md`. If the archive is rebuilt or changed afterward, record the new hash and repeat acceptance for the new archive.
+- The current public-listing archive is not a private validation package. `AZDO_PUBLISHER` overrides only the publisher; it does not change visibility or the extension ID.
+
 The Git repository uses a repo-local public identity for both author and committer:
 
 ```text
