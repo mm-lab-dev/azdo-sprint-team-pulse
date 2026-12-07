@@ -1,0 +1,119 @@
+import * as SDK from "azure-devops-extension-sdk";
+import {
+  CommonServiceIds,
+  type ILocationService,
+  type IProjectPageService,
+} from "azure-devops-extension-api/Common";
+import { WorkItemTrackingRestClient } from "azure-devops-extension-api/WorkItemTracking";
+import {
+  WidgetStatusHelper,
+  WidgetConfigurationSave,
+  ConfigurationEvent,
+  type IConfigurableWidget,
+  type IWidgetConfiguration,
+  type WidgetSettings,
+} from "azure-devops-extension-api/Dashboard";
+import { setLanguage, t } from "../i18n";
+import { AzureRepository } from "../data/azure-repository";
+import { ReadOnlyHttp } from "../data/http";
+import { demoRepository } from "../data/demo-repository";
+import { defaults, parseSettings, validSettings } from "./settings";
+import { ConfigurationPanel, resolveSprint } from "./configuration";
+import { renderWidget } from "./widget";
+
+export async function initializeHost() {
+  await SDK.init({ loaded: false, applyTheme: true });
+  await SDK.ready();
+  setLanguage("auto", SDK.getPageContext()?.globalization?.culture);
+  const page = await SDK.getService<IProjectPageService>(
+    CommonServiceIds.ProjectPageService,
+  );
+  const project = await page.getProject();
+  if (!project) throw new Error("Project context required");
+  const location = await SDK.getService<ILocationService>(
+    CommonServiceIds.LocationService,
+  );
+  const base = await location.getResourceAreaLocation(
+    WorkItemTrackingRestClient.RESOURCE_AREA_ID,
+  );
+  return new AzureRepository(
+    new ReadOnlyHttp(base, () => SDK.getAccessToken()),
+    project,
+  );
+}
+export async function connect(configuration: boolean, root: HTMLElement) {
+  const live = await initializeHost();
+  let panel: ConfigurationPanel | undefined;
+  let resize: ResizeObserver | undefined;
+  let request = 0;
+  const widgetLoad = async (widget: WidgetSettings) => {
+    const generation = ++request;
+    try {
+      const settings = parseSettings(widget.customSettings?.data ?? "");
+      setLanguage(settings.language);
+      if (!validSettings(settings)) {
+        root.textContent = t("チームとスプリントを選択してください。");
+        return WidgetStatusHelper.Unconfigured();
+      }
+      root.textContent = t("読み込み中…");
+      const repo = settings.source === "demo" ? demoRepository : live;
+      const resolved = await resolveSprint(repo, settings);
+      const data = await repo.load(resolved);
+      if (generation === request)
+        root.replaceChildren(renderWidget(resolved, data));
+      return WidgetStatusHelper.Success();
+    } catch (error) {
+      const message = t("読み込めませんでした。{message}", {
+        message: error instanceof Error ? error.message : String(error),
+      });
+      if (generation === request) root.textContent = message;
+      return WidgetStatusHelper.Failure(message);
+    }
+  };
+  const implementation: IWidgetConfiguration | IConfigurableWidget =
+    configuration
+      ? {
+          load: async (widget, context) => {
+            let settings;
+            try {
+              settings = parseSettings(widget.customSettings?.data ?? "");
+            } catch {
+              settings = { ...defaults };
+            }
+            setLanguage(settings.language);
+            panel = new ConfigurationPanel(settings, live, (next, valid) => {
+              if (valid)
+                void context
+                  .notify(
+                    ConfigurationEvent.ConfigurationChange,
+                    ConfigurationEvent.Args({ data: JSON.stringify(next) }),
+                  )
+                  .catch(() => {});
+            });
+            root.replaceChildren(panel.element);
+            resize?.disconnect();
+            resize = new ResizeObserver(() =>
+              SDK.resize(undefined, document.documentElement.scrollHeight),
+            );
+            resize.observe(root);
+            return WidgetStatusHelper.Success();
+          },
+          onSave: () =>
+            panel?.valid
+              ? WidgetConfigurationSave.Valid({
+                  data: JSON.stringify(panel.settings),
+                  version: { major: 1, minor: 0, patch: 0 },
+                })
+              : WidgetConfigurationSave.Invalid(),
+        }
+      : {
+          preload: () => WidgetStatusHelper.Success(),
+          load: widgetLoad,
+          reload: widgetLoad,
+        };
+  const id = SDK.getContributionId();
+  SDK.register(id, implementation);
+  const shortId = id.split(".").at(-1)!;
+  if (shortId !== id) SDK.register(shortId, implementation);
+  await SDK.notifyLoadSucceeded();
+}

@@ -1,0 +1,134 @@
+import { t } from "../i18n";
+import { buildBurndowns } from "../domain/burndown";
+import { renderBurndowns } from "../charts/burndown";
+import { capacityFor } from "../domain/capacity";
+import { localDay, summarize } from "../domain/progress";
+import { dailyCell, formatNumber } from "../domain/report";
+import type { PulseData } from "../data/repository";
+import { demoData } from "../data/demo-repository";
+import type { Settings } from "./settings";
+import { appendMovementBreakdown } from "../charts/movement-cell";
+
+/** Shared by the real host entry and the SDK-free local dashboard preview. */
+export function renderWidget(
+  settings: Settings,
+  data: PulseData = demoData(),
+): HTMLElement {
+  const { asOf, calendar, capacities, days, members, revisions } = data;
+  const widget = document.createElement("section");
+  widget.className = "widget";
+  widget.setAttribute(
+    "aria-label",
+    t("Sprint Team Pulse ダッシュボードウィジェット"),
+  );
+  const header = document.createElement("header");
+  header.className = "widget-header";
+  const title = document.createElement("h1");
+  title.textContent = "Sprint Team Pulse";
+  const badge = document.createElement("span");
+  badge.className = "demo-badge";
+  badge.textContent = data.demo ? "DEMO" : "LIVE";
+  const selected = [...members].filter(
+    ([id]) => settings.memberId === "all" || settings.memberId === id,
+  );
+  const charts = buildBurndowns({
+    revisions,
+    days,
+    members,
+    calendar,
+    capacities,
+    asOf,
+    timeZone: settings.timeZone,
+  });
+  for (const chart of charts)
+    if (chart.memberId === "unassigned") chart.name = t("未割当");
+  const subtitle = document.createElement("span");
+  subtitle.className = "widget-subtitle";
+  subtitle.textContent = t("{name} · {count}名 · {range} · {date} 時点", {
+    name: data.teamName,
+    count: selected.length,
+    range: `${days[0]!.slice(5).replace("-", "/")}–${days.at(-1)!.slice(5).replace("-", "/")}`,
+    date: localDay(asOf, settings.timeZone).slice(5).replace("-", "/"),
+  });
+  subtitle.title = `${subtitle.textContent} / ${data.demo ? t("サンプルデータ") : t("閲覧可能な未削除Work Itemの履歴を表示しています。")} / ${settings.timeZone}`;
+  header.append(title, subtitle, badge);
+  const content = document.createElement("div");
+  content.className = "widget-content";
+  if (settings.display === "chart") {
+    content.append(
+      renderBurndowns(
+        charts.filter((chart) =>
+          selected.some(([id]) => id === chart.memberId),
+        ),
+        settings.unit,
+        true,
+        settings.chartStyle,
+      ),
+    );
+  } else {
+    const current = localDay(asOf, settings.timeZone);
+    const day =
+      current < days[0]!
+        ? days[0]!
+        : current > days.at(-1)!
+          ? days.at(-1)!
+          : current;
+    const rows = summarize(revisions, [day], settings.timeZone, asOf);
+    const table = document.createElement("table");
+    const caption = table.createCaption();
+    caption.textContent = `${day} · ${t("当日サマリー（{unit}）", { unit: settings.unit })}`;
+    const tr = table.createTHead().insertRow();
+    for (const label of [
+      t("メンバー"),
+      "Cap",
+      t("残余"),
+      t("差分"),
+      t("消費"),
+    ]) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = label;
+      tr.append(th);
+    }
+    const body = table.createTBody();
+    for (const [id, name] of selected) {
+      const row = body.insertRow();
+      const heading = document.createElement("th");
+      heading.scope = "row";
+      heading.textContent = id === "unassigned" ? t("未割当") : name;
+      row.append(heading);
+      const progress = rows.find((value) => value.assigneeId === id);
+      const cell = dailyCell(
+        progress,
+        capacityFor(day, calendar, capacities.get(id)),
+        day > current,
+      );
+      for (const [index, value] of [
+        cell.capacity,
+        cell.netChange,
+        cell.ratio,
+        cell.completed,
+      ].entries()) {
+        const td = row.insertCell();
+        td.textContent = formatNumber(value, index === 2);
+        if (index === 1)
+          appendMovementBreakdown(
+            td,
+            progress,
+            day > current,
+            charts
+              .find((chart) => chart.memberId === id)
+              ?.points.find((point) => point.day === day),
+          );
+      }
+    }
+    const help = document.createElement("p");
+    help.className = "compact-axis";
+    help.textContent = t(
+      "残余＝更新の差引 · 出入＝追加・移管等（別計上） · 差分＝Cap比（%）",
+    );
+    content.append(table, help);
+  }
+  widget.append(header, content);
+  return widget;
+}

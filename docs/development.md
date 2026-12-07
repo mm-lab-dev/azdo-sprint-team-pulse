@@ -1,0 +1,54 @@
+# Development
+
+Use Node 22.12+ and npm 10+. From the Git root:
+
+```powershell
+$env:TEMP = Join-Path $PWD '.cache/tmp'
+$env:TMP = $env:TEMP
+New-Item -ItemType Directory -Force $env:TEMP | Out-Null
+npm ci
+npm run start:mock -- --port 5175
+```
+
+On Unix, create `.cache/tmp` and set `TMPDIR` to its absolute path. `.npmrc` keeps npm's cache inside `.cache/npm`.
+
+Local routes use synthetic data and do not initialize the host SDK:
+
+| Route              | View                                             |
+| ------------------ | ------------------------------------------------ |
+| `/`                | Full charts and daily table                      |
+| `/?demo=dashboard` | Widget size preview                              |
+| `/?demo=widget`    | Compact widget                                   |
+| `/?demo=config`    | Shared configuration panel and save/restore demo |
+
+Append `&lang=en` or `&lang=ja` (or `?lang=…` on the root). Widget examples also accept `display=table`, `member=aki`, and `chartStyle=combined`. Only demo preferences, never work item data, are stored in localStorage.
+
+## Checks and assets
+
+```powershell
+$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $PWD '.cache/playwright'
+npx playwright install chromium
+npm run check
+npm run test:e2e
+npm run format:check
+npm run package:vsix
+```
+
+An existing Chromium can be read using `PLAYWRIGHT_CHROMIUM_EXECUTABLE`; no browser installation outside this repository is required. With the demo server running, `npm run assets:readme` regenerates screenshots and the code-drawn PNG icon. It accepts loopback URLs only. Review every image before committing it.
+
+## Structure
+
+- `src/domain`: revision arithmetic, capacities, daily and hourly candles.
+- `src/data`: synthetic fixtures, read-only HTTP transport and Azure DevOps normalization.
+- `src/dashboard`: versioned settings, shared configuration, SDK registration and compact view.
+- `src/charts`, `src/features`: rendering and drill-down.
+- `src/i18n.ts`: Japanese source messages and English translations; values use named placeholders.
+- `tests`, `e2e`: unit/integration and browser regression tests.
+
+Host routes are `?view=hub`, `?view=widget` and `?view=widget-config`. The SDK obtains short-lived access tokens and the Work Item Tracking resource location. Only GET and read-only WIQL POST are allowed. No PAT, telemetry or backend is used. Reports remain in memory.
+
+The candidate query includes current Sprint Tasks plus project items changed since before the Sprint start. This intentionally includes candidates moved out of the team Area, iteration or Task type. Complete revisions establish historic membership and assignments; the team Area configuration and capacities are the current settings, since their full configuration history is unavailable. Busy projects may hit the candidate limit even when the selected team is small. Limits fail the whole report rather than silently truncating it.
+
+`glob` and `minimatch` are pinned through npm overrides to patched versions used by the packaging tool. Recheck `npm audit` and a complete VSIX build when updating them.
+
+All generated output stays in `dist/`, `artifacts/`, `.cache/` or `resources/`. Publication and real-host acceptance are separate from local checks: see [TESTING](../TESTING.md) and [PUBLISHING](../PUBLISHING.md).

@@ -1,0 +1,35 @@
+name: Check and package
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    env:
+      TEMP: ${{ github.workspace }}/.cache/tmp
+      TMP: ${{ github.workspace }}/.cache/tmp
+      TMPDIR: ${{ github.workspace }}/.cache/tmp
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.cache/playwright
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: mkdir -p .cache/tmp
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run check
+      - run: npx playwright install chromium
+      - run: npm run test:e2e
+      - run: npm run package:vsix
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sprint-team-pulse-vsix
+          path: artifacts/*.vsix
+          if-no-files-found: error

@@ -1,0 +1,329 @@
+import type { Settings } from "../dashboard/settings";
+import { validateDay, type DaysOff } from "../domain/capacity";
+import { localDay, type Revision } from "../domain/progress";
+import type {
+  Choice,
+  Iteration,
+  PulseData,
+  PulseRepository,
+} from "./repository";
+
+export interface Reader {
+  request<T>(path: string, body?: unknown): Promise<T>;
+}
+interface RawRevision {
+  id: number;
+  rev: number;
+  fields: Record<string, unknown>;
+}
+interface Area {
+  value: string;
+  includeChildren: boolean;
+}
+const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+const normalized = (value: unknown) => String(value ?? "").toLowerCase();
+
+export function inArea(path: string, areas: readonly Area[]): boolean {
+  return areas.some(
+    (area) =>
+      normalized(path) === normalized(area.value) ||
+      (area.includeChildren &&
+        normalized(path).startsWith(normalized(area.value) + "\\")),
+  );
+}
+export function candidateQuery(project: string, sprint: Iteration): string {
+  // Global project changes deliberately include items moved out of the selected Area/Sprint/type.
+  const since = new Date(
+    Date.parse(`${sprint.start}T00:00:00Z`) - 36 * 3_600_000,
+  ).toISOString();
+  return `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = ${literal(project)} AND (([System.WorkItemType] = 'Task' AND [System.IterationPath] = ${literal(sprint.path)}) OR [System.ChangedDate] >= ${literal(since)}) ORDER BY [System.Id]`;
+}
+export function mapRevision(
+  raw: RawRevision,
+  sprint: Iteration,
+  areas: readonly Area[],
+  names: Map<string, string>,
+): Revision {
+  const f = raw.fields;
+  const person = f["System.AssignedTo"] as
+    { id?: string; displayName?: string } | string | undefined;
+  const id =
+    typeof person === "object" && person?.id
+      ? person.id
+      : typeof person === "string" && person
+        ? `legacy:${person}`
+        : "unassigned";
+  names.set(
+    id,
+    id === "unassigned"
+      ? "Unassigned"
+      : typeof person === "object"
+        ? person.displayName || id
+        : String(person),
+  );
+  const changedAt = String(f["System.ChangedDate"]);
+  if (
+    !Number.isSafeInteger(raw.id) ||
+    raw.id < 1 ||
+    !Number.isInteger(raw.rev) ||
+    raw.rev < 1 ||
+    !Number.isFinite(Date.parse(changedAt)) ||
+    !/(Z|[+-]\d\d:\d\d)$/.test(changedAt)
+  )
+    throw new Error("Invalid work item revision");
+  const effort = (key: string) => {
+    const value = f[key];
+    if (value === undefined || value === null) return null;
+    if (typeof value !== "number" || !Number.isFinite(value))
+      throw new Error("Invalid work item effort value");
+    return value;
+  };
+  return {
+    id: raw.id,
+    revision: raw.rev,
+    changedAt,
+    assigneeId: id,
+    inScope:
+      f["System.WorkItemType"] === "Task" &&
+      normalized(f["System.IterationPath"]) === normalized(sprint.path) &&
+      inArea(String(f["System.AreaPath"] || ""), areas) &&
+      normalized(f["System.State"]) !== "removed",
+    remaining: effort("Microsoft.VSTS.Scheduling.RemainingWork"),
+    completed: effort("Microsoft.VSTS.Scheduling.CompletedWork"),
+  };
+}
+function ranges(values: { start: string; end: string }[] = []): DaysOff[] {
+  return values.map((value) => {
+    const start = value.start.slice(0, 10),
+      end = value.end.slice(0, 10);
+    validateDay(start);
+    validateDay(end);
+    if (start > end) throw new Error("Invalid days-off range");
+    return { start, end };
+  });
+}
+
+export class AzureRepository implements PulseRepository {
+  constructor(
+    private http: Reader,
+    private project: Choice,
+    private now = () => new Date().toISOString(),
+  ) {}
+  private teamPath(teamId: string) {
+    return `/${encodeURIComponent(this.project.id)}/${encodeURIComponent(teamId)}/_apis/work/teamsettings`;
+  }
+  async teams(): Promise<Choice[]> {
+    const result: Choice[] = [];
+    for (let skip = 0; skip < 10_000; skip += 100) {
+      const page = await this.http.request<{ value: Choice[] }>(
+        `/_apis/projects/${encodeURIComponent(this.project.id)}/teams?$top=100&$skip=${skip}`,
+      );
+      result.push(...page.value);
+      if (page.value.length < 100) return result;
+    }
+    throw new Error("Team pagination limit reached");
+  }
+  async iterations(teamId: string): Promise<Iteration[]> {
+    const page = await this.http.request<{
+      value: {
+        id: string;
+        name: string;
+        path: string;
+        attributes?: { startDate?: string; finishDate?: string };
+      }[];
+    }>(this.teamPath(teamId) + "/iterations");
+    return page.value
+      .filter(
+        (value) => value.attributes?.startDate && value.attributes?.finishDate,
+      )
+      .map((value) => ({
+        id: value.id,
+        name: value.name,
+        path: value.path,
+        start: value.attributes!.startDate!.slice(0, 10),
+        finish: value.attributes!.finishDate!.slice(0, 10),
+      }))
+      .sort((a, b) => a.start.localeCompare(b.start));
+  }
+  async members(teamId: string): Promise<Choice[]> {
+    const result: Choice[] = [];
+    for (let skip = 0; skip < 10_000; skip += 100) {
+      const page = await this.http.request<{
+        value: { identity: { id: string; displayName: string } }[];
+      }>(
+        `/_apis/projects/${encodeURIComponent(this.project.id)}/teams/${encodeURIComponent(teamId)}/members?$top=100&$skip=${skip}`,
+      );
+      result.push(
+        ...page.value.map((value) => ({
+          id: value.identity.id,
+          name: value.identity.displayName,
+        })),
+      );
+      if (page.value.length < 100) return result;
+    }
+    throw new Error("Member pagination limit reached");
+  }
+  async load(settings: Settings): Promise<PulseData> {
+    const asOf = this.now();
+    const sprint = (await this.iterations(settings.teamId)).find(
+      (value) => value.id === settings.iterationId,
+    );
+    if (!sprint) throw new Error("Select a valid Sprint");
+    validateDay(sprint.start);
+    validateDay(sprint.finish);
+    const length =
+      Math.round(
+        (Date.parse(sprint.finish) - Date.parse(sprint.start)) / 86_400_000,
+      ) + 1;
+    if (length < 1 || length > 93)
+      throw new Error("Sprint must be between 1 and 93 days");
+    const days = Array.from({ length }, (_, index) =>
+      new Date(Date.parse(`${sprint.start}T00:00:00Z`) + index * 86_400_000)
+        .toISOString()
+        .slice(0, 10),
+    );
+    const path = this.teamPath(settings.teamId);
+    const [teams, roster, fields, teamSettings, teamOff, capacity] =
+      await Promise.all([
+        this.teams(),
+        this.members(settings.teamId),
+        this.http.request<{ field: { referenceName: string }; values: Area[] }>(
+          path + "/teamfieldvalues",
+        ),
+        this.http.request<{ workingDays: string[] }>(path),
+        this.http.request<{ daysOff: { start: string; end: string }[] }>(
+          `${path}/iterations/${encodeURIComponent(sprint.id)}/teamdaysoff`,
+        ),
+        this.http.request<{
+          teamMembers: {
+            teamMember: { id: string; displayName: string };
+            activities: { capacityPerDay: number }[];
+            daysOff: { start: string; end: string }[];
+          }[];
+        }>(`${path}/iterations/${encodeURIComponent(sprint.id)}/capacities`),
+      ]);
+    if (
+      fields.field.referenceName !== "System.AreaPath" ||
+      !fields.values.length
+    )
+      throw new Error("Team Areas are not configured");
+    const weekdays = [
+      "",
+      "monday",
+      "tuesday",
+      "wednesday",
+      "thursday",
+      "friday",
+      "saturday",
+      "sunday",
+    ];
+    if (
+      !Array.isArray(teamSettings.workingDays) ||
+      teamSettings.workingDays.some(
+        (value) => !weekdays.includes(value.toLowerCase()),
+      )
+    )
+      throw new Error("Invalid team working days");
+    const names = new Map(roster.map((value) => [value.id, value.name]));
+    const capacities: PulseData["capacities"] = new Map();
+    for (const member of capacity.teamMembers) {
+      names.set(member.teamMember.id, member.teamMember.displayName);
+      if (
+        member.activities.some(
+          (value) =>
+            !Number.isFinite(value.capacityPerDay) || value.capacityPerDay < 0,
+        )
+      )
+        throw new Error("Invalid daily capacity");
+      capacities.set(member.teamMember.id, {
+        activities: member.activities.map((value) => value.capacityPerDay),
+        daysOff: ranges(member.daysOff),
+      });
+    }
+    const query = await this.http.request<{ workItems: { id: number }[] }>(
+      `/${encodeURIComponent(this.project.id)}/_apis/wit/wiql?$top=1001`,
+      { query: candidateQuery(this.project.name, sprint) },
+    );
+    if (query.workItems.length > 1000)
+      throw new Error(
+        "Too many work items. The report is limited to 1000 candidates; no partial totals are shown.",
+      );
+    const ids = [...new Set(query.workItems.map((value) => value.id))];
+    let fetched = 0,
+      next = 0;
+    const revisions: Revision[] = [];
+    const scopeMembers = new Set<string>();
+    const worker = async () => {
+      while (next < ids.length) {
+        const id = ids[next++]!;
+        const history: Revision[] = [];
+        for (let skip = 0; ; skip += 200) {
+          if (skip >= 10_000)
+            throw new Error("Work item revision limit reached");
+          const page = await this.http.request<{ value: RawRevision[] }>(
+            `/${encodeURIComponent(this.project.id)}/_apis/wit/workitems/${id}/revisions?$top=200&$skip=${skip}`,
+          );
+          if (!page.value.length && skip === 0)
+            throw new Error("Work item history is unavailable");
+          fetched += page.value.length;
+          if (fetched > 50_000)
+            throw new Error("Report revision limit reached");
+          history.push(
+            ...page.value.map((value) =>
+              mapRevision({ ...value, id }, sprint, fields.values, names),
+            ),
+          );
+          if (page.value.length < 200) break;
+        }
+        const visible = history.filter(
+          (value) => Date.parse(value.changedAt) <= Date.parse(asOf),
+        );
+        if (!visible.some((value) => value.inScope)) continue;
+        for (const value of visible)
+          if (value.inScope && value.assigneeId)
+            scopeMembers.add(value.assigneeId);
+        const before = visible
+          .filter(
+            (value) =>
+              localDay(value.changedAt, settings.timeZone) < sprint.start,
+          )
+          .at(-1);
+        if (before) revisions.push(before);
+        revisions.push(
+          ...visible.filter(
+            (value) =>
+              localDay(value.changedAt, settings.timeZone) >= sprint.start,
+          ),
+        );
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, ids.length) }, worker));
+    // Include past assignees represented in this Sprint, not identities from unrelated history.
+    const members = new Map(
+      [...names].filter(
+        ([id]) =>
+          roster.some((value) => value.id === id) ||
+          capacities.has(id) ||
+          scopeMembers.has(id),
+      ),
+    );
+    return {
+      teamName:
+        teams.find((value) => value.id === settings.teamId)?.name ||
+        settings.teamId,
+      sprintName: sprint.name,
+      days,
+      asOf,
+      members,
+      capacities,
+      revisions,
+      calendar: {
+        workingWeekdays: teamSettings.workingDays.map((value) =>
+          weekdays.indexOf(value.toLowerCase()),
+        ),
+        daysOff: ranges(teamOff.daysOff),
+      },
+      demo: false,
+    };
+  }
+}
