@@ -1,6 +1,30 @@
 export type LanguagePreference = "auto" | "ja" | "en";
 export type Language = "ja" | "en";
 const english: Record<string, string> = {
+  "Azure DevOpsから開いてください。": "Open this extension from Azure DevOps.",
+  日: "Days",
+  メンバーごとの残作業とキャパシティ:
+    "Track remaining work against Sprint capacity.",
+  表示オプション: "Display options",
+  "タイムゾーン: {zone}": "Time zone: {zone}",
+  集計について: "About these totals",
+  グラフの見方: "How to read the chart",
+  イテレーション移動で受入: "Moved into this iteration",
+  イテレーション移動で除外: "Moved out of this iteration",
+  "{count}件選択": "{count} selected",
+  選択なし: "None selected",
+  全選択: "Select all",
+  全解除: "Clear all",
+  表示するメンバー: "Members to display",
+  "メンバー {name}": "Member {name}",
+  チームとスプリント: "Team and Sprint",
+  表示設定: "Display settings",
+  "表示対象がありません。メンバーの選択を確認してください。":
+    "Nothing to display. Check the member selection.",
+  "このSprintには日あたりのCapacityが設定されたメンバーがいません。":
+    "No members have a positive daily capacity configured for this Sprint.",
+  "未入力の工数は0として集計します。履歴の取得失敗は0にせずエラーにします。理想線は予定Capacityの残量です。":
+    "Blank effort fields count as zero. Failed history requests are errors, never zero. The ideal line shows remaining planned capacity.",
   "未入力・未取得を含むため残作業を確定できません。":
     "Remaining work is unknown because data is missing.",
   "現在のスプリントを一意に特定できません。日付を確認してください。":

@@ -13,6 +13,7 @@ import { appendMovementBreakdown } from "../charts/movement-cell";
 export function renderWidget(
   settings: Settings,
   data: PulseData = demoData(),
+  refresh?: () => unknown | Promise<unknown>,
 ): HTMLElement {
   const { asOf, calendar, capacities, days, members, revisions } = data;
   const widget = document.createElement("section");
@@ -27,9 +28,12 @@ export function renderWidget(
   title.textContent = "Sprint Team Pulse";
   const badge = document.createElement("span");
   badge.className = "demo-badge";
-  badge.textContent = data.demo ? "DEMO" : "LIVE";
+  badge.textContent = "DEMO";
   const selected = [...members].filter(
-    ([id]) => settings.memberId === "all" || settings.memberId === id,
+    ([id]) =>
+      settings.memberId === "all" ||
+      !members.has(settings.memberId) ||
+      settings.memberId === id,
   );
   const charts = buildBurndowns({
     revisions,
@@ -51,9 +55,33 @@ export function renderWidget(
     date: localDay(asOf, settings.timeZone).slice(5).replace("-", "/"),
   });
   subtitle.title = `${subtitle.textContent} / ${data.demo ? t("サンプルデータ") : t("閲覧可能な未削除Work Itemの履歴を表示しています。")} / ${settings.timeZone}`;
-  header.append(title, subtitle, badge);
+  header.append(title, subtitle);
+  if (data.demo) header.append(badge);
+  if (refresh) {
+    const button = document.createElement("button");
+    button.className = "widget-refresh";
+    button.textContent = "↻";
+    button.title = t("再読み込み");
+    button.setAttribute("aria-label", t("再読み込み"));
+    button.onclick = async () => {
+      button.disabled = true;
+      try {
+        await refresh();
+      } finally {
+        button.disabled = false;
+      }
+    };
+    header.append(button);
+  }
   const content = document.createElement("div");
   content.className = "widget-content";
+  if (!members.size) {
+    content.textContent = t(
+      "このSprintには日あたりのCapacityが設定されたメンバーがいません。",
+    );
+    widget.append(header, content);
+    return widget;
+  }
   if (settings.display === "chart") {
     content.append(
       renderBurndowns(

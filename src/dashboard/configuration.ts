@@ -2,7 +2,6 @@ import { t, setLanguage } from "../i18n";
 import { validSettings, type Settings } from "./settings";
 import type { Choice, Iteration, PulseRepository } from "../data/repository";
 import { demoRepository } from "../data/demo-repository";
-import { renderWidget } from "./widget";
 import { localDay } from "../domain/progress";
 
 export async function resolveSprint(
@@ -35,7 +34,10 @@ export class ConfigurationPanel {
     private live?: PulseRepository,
     private changed: (settings: Settings, valid: boolean) => void = () => {},
   ) {
-    this.settings = { ...initial };
+    this.settings = {
+      ...initial,
+      ...(live ? { source: "azure" as const } : {}),
+    };
     this.element.className = "configuration";
     void this.refresh();
   }
@@ -76,13 +78,22 @@ export class ConfigurationPanel {
         this.settings.teamId &&
         teams.some((t) => t.id === this.settings.teamId)
       ) {
-        const [iterations, members] = await Promise.all([
-          repository.iterations(this.settings.teamId),
-          repository.members(this.settings.teamId),
-        ]);
+        const iterations = await repository.iterations(this.settings.teamId);
         if (generation !== this.generation) return;
         this.iterations = iterations;
+        const selected = await resolveSprint(repository, this.settings).catch(
+          () => this.settings,
+        );
+        const members = selected.iterationId
+          ? await repository.members(this.settings.teamId, selected.iterationId)
+          : [];
+        if (generation !== this.generation) return;
         this.members = members;
+        if (
+          this.settings.memberId !== "all" &&
+          !members.some((member) => member.id === this.settings.memberId)
+        )
+          this.settings.memberId = "all";
       } else {
         this.iterations = [];
         this.members = [];
@@ -110,9 +121,12 @@ export class ConfigurationPanel {
   private render() {
     setLanguage(this.settings.language);
     this.element.replaceChildren();
-    const heading = document.createElement("h1");
-    heading.textContent = `Sprint Team Pulse · ${t("設定")}`;
-    this.element.append(heading);
+    if (!this.live) {
+      const badge = document.createElement("span");
+      badge.className = "demo-badge";
+      badge.textContent = "DEMO";
+      this.element.append(badge);
+    }
     const form = document.createElement("div");
     form.className = "configuration-fields";
     const choice = (
@@ -142,23 +156,6 @@ export class ConfigurationPanel {
       (language) => this.patch({ language: language as Settings["language"] }),
     );
     choice(
-      "source",
-      "データソース",
-      this.live
-        ? opts(["azure", "Azure DevOps"], ["demo", "サンプルデータ"])
-        : opts(["demo", "サンプルデータ"]),
-      (source) =>
-        this.patch(
-          {
-            source: source as Settings["source"],
-            teamId: "",
-            iterationId: "",
-            memberId: "all",
-          },
-          true,
-        ),
-    );
-    choice(
       "teamId",
       "チーム",
       [{ id: "", name: t("選択してください") }, ...this.teams],
@@ -173,7 +170,8 @@ export class ConfigurationPanel {
     checkbox.name = "followCurrent";
     checkbox.checked = this.settings.followCurrent;
     checkbox.disabled = this.busy;
-    checkbox.onchange = () => this.patch({ followCurrent: checkbox.checked });
+    checkbox.onchange = () =>
+      this.patch({ followCurrent: checkbox.checked, memberId: "all" }, true);
     follow.append(
       checkbox,
       document.createTextNode(t("現在のスプリントを自動選択")),
@@ -189,7 +187,7 @@ export class ConfigurationPanel {
           name: `${s.name} (${s.start} – ${s.finish})`,
         })),
       ],
-      (iterationId) => this.patch({ iterationId }),
+      (iterationId) => this.patch({ iterationId, memberId: "all" }, true),
       this.busy || this.settings.followCurrent,
     );
     choice(
@@ -197,7 +195,7 @@ export class ConfigurationPanel {
       "メンバー",
       [{ id: "all", name: t("全員") }, ...this.members],
       (memberId) => this.patch({ memberId }),
-      this.busy,
+      this.busy || !this.members.length,
     );
     choice(
       "display",
@@ -213,31 +211,15 @@ export class ConfigurationPanel {
         this.patch({ chartStyle: chartStyle as Settings["chartStyle"] }),
       this.settings.display !== "chart",
     );
-    const zones = [
-      ...new Set([
-        this.settings.timeZone,
-        Intl.DateTimeFormat().resolvedOptions().timeZone,
-        "Asia/Tokyo",
-        "UTC",
-        "America/New_York",
-        "Europe/London",
-      ]),
-    ];
     choice(
-      "timeZone",
-      "タイムゾーン",
-      zones.map((id) => ({ id, name: id })),
-      (timeZone) => this.patch({ timeZone }),
-    );
-    choice("unit", "工数単位", opts(["h", "時間"], ["units", "単位"]), (unit) =>
-      this.patch({ unit: unit as Settings["unit"] }),
+      "unit",
+      "工数単位",
+      opts(["h", "時間"], ["d", "日"], ["units", "単位"]),
+      (unit) => this.patch({ unit: unit as Settings["unit"] }),
     );
     const note = document.createElement("p");
     note.className = "muted";
-    note.textContent =
-      t("稼働日・休暇・キャパシティはAzure DevOpsのチーム設定を使用します。") +
-      " " +
-      t("工数とキャパシティの単位をそろえてください。");
+    note.textContent = t("工数とキャパシティの単位をそろえてください。");
     const status = document.createElement("p");
     status.setAttribute("role", "status");
     status.textContent = this.busy
@@ -246,36 +228,6 @@ export class ConfigurationPanel {
         (!this.valid
           ? t("チームとスプリントを選択してください。")
           : t("設定を保存するとウィジェットに反映されます。"));
-    const retry = document.createElement("button");
-    retry.textContent = t("再読み込み");
-    retry.onclick = () => void this.refresh();
-    retry.disabled = this.busy;
-    const preview = document.createElement("button");
-    preview.textContent = t("設定プレビュー");
-    preview.disabled = !this.valid;
-    const previewBox = document.createElement("div");
-    previewBox.className = "configuration-preview";
-    preview.onclick = async () => {
-      const generation = this.generation,
-        snapshot = JSON.stringify(this.settings);
-      preview.disabled = true;
-      previewBox.textContent = t("読み込み中…");
-      try {
-        const repo = this.repository()!;
-        const resolved = await resolveSprint(repo, this.settings);
-        const data = await repo.load(resolved);
-        if (
-          generation === this.generation &&
-          snapshot === JSON.stringify(this.settings)
-        )
-          previewBox.replaceChildren(renderWidget(resolved, data));
-      } catch (error) {
-        previewBox.textContent =
-          error instanceof Error ? error.message : String(error);
-      } finally {
-        preview.disabled = !this.valid;
-      }
-    };
-    this.element.append(form, note, status, retry, preview, previewBox);
+    this.element.append(form, note, status);
   }
 }

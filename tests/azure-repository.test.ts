@@ -40,7 +40,7 @@ it("matches Area children at path boundaries and escapes WIQL literals", () => {
   expect(candidateQuery("P'Q", sprint)).toContain("'P''Q'");
   expect(candidateQuery("P", sprint)).toContain("OR [System.ChangedDate]");
 });
-it("retains missing effort and excludes moved/removed Tasks", () => {
+it("treats blank effort in full revisions as zero and excludes moved/removed Tasks", () => {
   const names = new Map<string, string>();
   expect(
     mapRevision(
@@ -51,7 +51,7 @@ it("retains missing effort and excludes moved/removed Tasks", () => {
       areas,
       names,
     ).completed,
-  ).toBeNull();
+  ).toBe(0);
   for (const extra of [
     { "System.State": "Removed" },
     { "System.IterationPath": "Other" },
@@ -79,7 +79,17 @@ it("retains missing effort and excludes moved/removed Tasks", () => {
   ).toThrow();
 });
 function fixture(
-  options: { oversized?: boolean; failHistory?: boolean; paged?: boolean } = {},
+  options: {
+    oversized?: boolean;
+    failHistory?: boolean;
+    paged?: boolean;
+    history?: ReturnType<typeof raw>[];
+    capacityMembers?: {
+      teamMember: { id: string; displayName: string };
+      activities: { capacityPerDay: number }[];
+      daysOff: [];
+    }[];
+  } = {},
 ) {
   const calls: string[] = [];
   const reader: Reader = {
@@ -94,21 +104,23 @@ function fixture(
         };
       else if (path.includes("/revisions")) {
         if (options.failHistory) throw new Error("403");
-        const history = options.paged
-          ? Array.from({ length: 201 }, (_, i) =>
-              raw(
-                i + 1,
-                `2026-12-06T${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:00Z`,
-                10,
-              ),
-            )
-          : [
-              raw(1, "2026-12-06T01:00:00Z", 10),
-              raw(2, "2026-12-07T01:00:00Z", 8),
-              raw(3, "2026-12-07T03:00:00Z", 8, {
-                "System.IterationPath": "Other",
-              }),
-            ];
+        const history =
+          options.history ??
+          (options.paged
+            ? Array.from({ length: 201 }, (_, i) =>
+                raw(
+                  i + 1,
+                  `2026-12-06T${String(Math.floor(i / 60)).padStart(2, "0")}:${String(i % 60).padStart(2, "0")}:00Z`,
+                  10,
+                ),
+              )
+            : [
+                raw(1, "2026-12-06T01:00:00Z", 10),
+                raw(2, "2026-12-07T01:00:00Z", 8),
+                raw(3, "2026-12-07T03:00:00Z", 8, {
+                  "System.IterationPath": "Other",
+                }),
+              ]);
         const skip = Number(
           new URL("https://example.test" + path).searchParams.get("$skip"),
         );
@@ -123,7 +135,7 @@ function fixture(
         };
       else if (path.endsWith("/capacities"))
         result = {
-          teamMembers: [
+          teamMembers: options.capacityMembers ?? [
             {
               teamMember: { id: "a", displayName: "A" },
               activities: [{ capacityPerDay: 6 }],
@@ -171,6 +183,17 @@ const settings = {
   iterationId: "sprint",
 };
 describe("read-only report retrieval", () => {
+  it("enables time precision for the timestamp-based WIQL candidate query", async () => {
+    const { repo, calls } = fixture();
+    await repo.load(settings);
+    const path = calls.find((value) => value.includes("/_apis/wit/wiql"))!;
+    const params = new URL("https://example.test" + path).searchParams;
+    expect(params.get("timePrecision")).toBe("true");
+    expect(params.get("$top")).toBe("1001");
+    expect(candidateQuery("Project", sprint)).toContain(
+      "[System.ChangedDate] >= '2026-12-05T12:00:00.000Z'",
+    );
+  });
   it("reconstructs Tasks moved out of the Sprint, including scope and work updates", async () => {
     const { repo } = fixture();
     const data = await repo.load(settings);
@@ -185,8 +208,90 @@ describe("read-only report retrieval", () => {
     expect(first.remaining).toBe(0);
     expect(first.changes.map((c) => [c.kind, c.delta])).toEqual([
       ["remaining-change", -2],
-      ["scope-out", -8],
+      ["iteration-out", -8],
     ]);
+  });
+  it("uses only positive configured Sprint capacities, retaining members even without current Tasks", async () => {
+    const entry = (id: string, hours: number[]) => ({
+      teamMember: { id, displayName: id },
+      activities: hours.map((capacityPerDay) => ({ capacityPerDay })),
+      daysOff: [] as [],
+    });
+    const { repo } = fixture({
+      capacityMembers: [
+        entry("a", [6]),
+        entry("planned", [2, 3]),
+        entry("zero", [0]),
+        entry("unset", []),
+      ],
+    });
+    const data = await repo.load(settings);
+    expect([...data.members.keys()]).toEqual(["a", "planned"]);
+    expect(await repo.members("team", "sprint")).toEqual([
+      { id: "a", name: "a" },
+      { id: "planned", name: "planned" },
+    ]);
+    const planned = buildBurndowns({
+      ...data,
+      timeZone: settings.timeZone,
+    }).find((chart) => chart.memberId === "planned")!;
+    expect(planned.points[0]).toMatchObject({ remaining: 0, ideal: 45 });
+  });
+  it("replays a Task moved in, out and back from complete API revisions without counting the moves as work", async () => {
+    const { repo } = fixture({
+      history: [
+        raw(1, "2026-12-06T01:00:00Z", 8, {
+          "System.IterationPath": "Project\\Previous",
+        }),
+        raw(2, "2026-12-07T01:00:00Z", 8),
+        raw(3, "2026-12-07T02:00:00Z", 6),
+        raw(4, "2026-12-07T03:00:00Z", 5, {
+          "System.IterationPath": "Project\\Next",
+        }),
+        raw(5, "2026-12-08T01:00:00Z", 4),
+      ],
+    });
+    const data = await repo.load(settings);
+    const chart = buildBurndowns({ ...data, timeZone: settings.timeZone })[0]!;
+    expect(chart.points[1]!.changes.map((c) => [c.kind, c.delta])).toEqual([
+      ["iteration-in", 8],
+      ["remaining-change", -2],
+      ["iteration-out", -6],
+    ]);
+    expect(chart.points[1]!.remaining).toBe(0);
+    expect(chart.points[1]!.progress?.reduced).toBe(2);
+    expect(chart.points[2]!.changes).toEqual([
+      { id: 1, kind: "iteration-in", delta: 4 },
+    ]);
+    expect(chart.points[2]!.remaining).toBe(4);
+  });
+  it("does not poison all member totals when a Task has blank Remaining/Completed Work", async () => {
+    const { repo } = fixture({
+      history: [
+        raw(1, "2026-12-06T01:00:00Z", 0, {
+          "Microsoft.VSTS.Scheduling.RemainingWork": undefined,
+          "Microsoft.VSTS.Scheduling.CompletedWork": null,
+        }),
+        raw(2, "2026-12-07T01:00:00Z", 3),
+      ],
+    });
+    const data = await repo.load(settings);
+    const chart = buildBurndowns({ ...data, timeZone: settings.timeZone })[0]!;
+    expect(chart.points[0]).toMatchObject({
+      remaining: 0,
+      ideal: 54,
+      status: "known",
+    });
+    expect(chart.points[1]).toMatchObject({
+      remaining: 3,
+      ideal: 48,
+      status: "known",
+    });
+    expect(chart.points[1]!.progress).toMatchObject({
+      added: 3,
+      incompleteRemainingDelta: false,
+      incompleteCompletedDelta: false,
+    });
   });
   it("paginates revision history before selecting the baseline", async () => {
     const { repo, calls } = fixture({ paged: true });

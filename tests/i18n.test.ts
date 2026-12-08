@@ -40,4 +40,7 @@ it("preserves release settings and rejects invalid language/source/unit", () => 
   expect(
     validSettings({ ...demoSettings, iterationId: "", followCurrent: true }),
   ).toBe(true);
+  expect(
+    parseSettings(JSON.stringify({ ...demoSettings, unit: "d" })).unit,
+  ).toBe("d");
 });

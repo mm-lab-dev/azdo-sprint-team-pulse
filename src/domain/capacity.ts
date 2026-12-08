@@ -12,6 +12,11 @@ export interface MemberCapacity {
   daysOff: readonly DaysOff[];
 }
 
+/** A configured positive daily capacity defines the Sprint's display roster. */
+export function hasPlannedCapacity(member?: MemberCapacity): boolean {
+  return Boolean(member?.activities.some((value) => value > 0));
+}
+
 export function validateDay(day: string): void {
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(day) ||

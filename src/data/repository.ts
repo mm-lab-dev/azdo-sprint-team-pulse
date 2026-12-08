@@ -25,6 +25,6 @@ export interface PulseData {
 export interface PulseRepository {
   teams(): Promise<Choice[]>;
   iterations(teamId: string): Promise<Iteration[]>;
-  members(teamId: string): Promise<Choice[]>;
+  members(teamId: string, iterationId?: string): Promise<Choice[]>;
   load(settings: Settings): Promise<PulseData>;
 }

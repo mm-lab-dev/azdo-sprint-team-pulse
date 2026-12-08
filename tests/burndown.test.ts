@@ -43,7 +43,7 @@ describe("member burndowns", () => {
       null,
     ]);
     const ideal = aki.points.map((point) => point.ideal);
-    for (const [i, expected] of [16, 12.8, 9.6, 6.4, 3.2, 0].entries())
+    for (const [i, expected] of [30, 24, 18, 12, 6, 0].entries())
       expect(ideal[i]).toBeCloseTo(expected);
   });
   it("keeps the ideal flat on leave, even if work records change on that day", () => {
@@ -66,11 +66,11 @@ describe("member burndowns", () => {
       "2026-12-13",
       "2026-12-14",
     ]);
-    expect(chart.points.map((point) => point.ideal)).toEqual([10, 5, 5, 5, 0]);
+    expect(chart.points.map((point) => point.ideal)).toEqual([12, 6, 6, 6, 0]);
   });
   it("does not revise the original ideal upward when work increases", () => {
     const yui = member("yui");
-    expect(yui.points[3]).toMatchObject({ remaining: 12, ideal: 3.2 });
+    expect(yui.points[3]).toMatchObject({ remaining: 12, ideal: 12 });
     expect(yui.points[3]!.changes).toContainEqual({
       id: 105,
       kind: "transfer-in",
@@ -111,12 +111,14 @@ describe("member burndowns", () => {
       null,
       null,
     ]);
-    expect(sora.points.every((point) => point.ideal === null)).toBe(true);
-    expect(sora.idealUnavailable).toBe("開始時の残作業が不明");
+    expect(sora.points.map((point) => point.ideal)).toEqual([
+      25, 20, 15, 10, 5, 0,
+    ]);
+    expect(sora.idealUnavailable).toBeNull();
     expect(member("ren").points[0]!.remaining).toBe(0);
   });
-  it("does not invent an ideal when total Cap is zero or not configured", () => {
-    expect(member("ren").idealUnavailable).toBe("期間のCap合計が0");
+  it("shows zero planned capacity as zero and leaves unconfigured capacity unknown", () => {
+    expect(member("ren").points.every((point) => point.ideal === 0)).toBe(true);
     const missingCapacity = member("aki", { capacities: new Map() });
     expect(missingCapacity.idealUnavailable).toBe("Capに未設定あり");
     expect(missingCapacity.points.every((point) => point.ideal === null)).toBe(
@@ -126,7 +128,7 @@ describe("member burndowns", () => {
   it("marks unavailable dates as gaps without changing the original ideal", () => {
     const aki = member("aki", { unavailableDays: ["2026-12-08"] });
     expect(aki.points[2]).toMatchObject({ remaining: null, status: "missing" });
-    expect(aki.points[2]!.ideal).toBeCloseTo(9.6);
+    expect(aki.points[2]!.ideal).toBe(18);
     expect(aki.points[3]!.remaining).toBe(7);
     expect(
       member("aki", { unavailableDays: ["2026-12-06"] }).points[0]!.remaining,
@@ -145,7 +147,7 @@ describe("member burndowns", () => {
   it("does not draw a known baseline before a future Sprint has started", () => {
     expect(
       member("aki", { asOf: "2026-12-06T18:00:00+09:00" }).points[0],
-    ).toMatchObject({ remaining: null, ideal: null, status: "future" });
+    ).toMatchObject({ remaining: null, ideal: 30, status: "future" });
   });
   it("reconciles each known stock movement with its revision events", () => {
     for (const chart of buildBurndowns(input)) {

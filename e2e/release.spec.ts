@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("configuration validates dependent fields, previews and saves bilingual settings", async ({
+test("configuration validates dependent fields and saves bilingual settings without a preview", async ({
   page,
 }) => {
   const errors: string[] = [];
@@ -13,12 +13,9 @@ test("configuration validates dependent fields, previews and saves bilingual set
   await page.locator('[name="teamId"]').selectOption("demo-team");
   await page.locator('[name="iterationId"]').selectOption("demo-sprint");
   await page.locator('[name="memberId"]').selectOption("aki");
-  await page
-    .getByRole("button", { name: "Configuration preview", exact: true })
-    .click();
   await expect(
-    page.locator(".configuration-preview .burndown-card"),
-  ).toHaveCount(1);
+    page.getByRole("button", { name: "Configuration preview", exact: true }),
+  ).toHaveCount(0);
   await page.locator('[name="language"]').selectOption("ja");
   await expect(page.locator("html")).toHaveAttribute("lang", "ja");
   await expect(page.locator(".save-settings")).toHaveText("保存");
@@ -34,7 +31,7 @@ test("English chart, table and hourly details have translated labels", async ({
   page,
 }) => {
   await page.goto("/?lang=en");
-  await expect(page.locator(".burndown-card")).toHaveCount(5);
+  await expect(page.locator(".burndown-card")).toHaveCount(4);
   await page
     .locator(".burndown-card")
     .nth(1)
@@ -47,7 +44,7 @@ test("English chart, table and hourly details have translated labels", async ({
   expect(text).toContain("hourly changes");
   expect(text).not.toMatch(/[\u3040-\u30ff\u3400-\u9fff]/);
   await page.keyboard.press("Escape");
-  await page.locator(".toolbar select").nth(1).selectOption("table");
+  await page.locator('[name="display"]').selectOption("table");
   await expect(page.locator("tbody tr")).toHaveCount(14);
   expect(await page.locator("table").innerText()).not.toMatch(
     /[\u3040-\u30ff\u3400-\u9fff]/,
@@ -71,4 +68,61 @@ test("dashboard plots grow with the tile and retain the compact header", async (
     .toBeGreaterThan(small!.width);
   await expect(page.locator(".widget-header .widget-subtitle")).toBeVisible();
   expect(await page.locator(".widget").innerText()).not.toContain("差引");
+});
+
+test("widget member names, balances and details sit above a full-width plot for one or several members", async ({
+  page,
+}) => {
+  for (const width of [360, 640]) {
+    await page.setViewportSize({ width, height: 640 });
+    for (const member of ["aki", "all"]) {
+      await page.goto(`/?demo=widget&lang=en&member=${member}`);
+      const cards = page.locator(".compact-burndowns .burndown-card");
+      await expect(cards).toHaveCount(member === "aki" ? 1 : 4);
+      for (const card of await cards.all()) {
+        const header = card.locator(".chart-header");
+        await expect(header.locator("h2")).toBeVisible();
+        await expect(header.locator(".compact-value")).toBeVisible();
+        const labels = await header
+          .locator(".compact-value")
+          .evaluate((node) => {
+            const range = document.createRange();
+            range.selectNodeContents(node.firstChild!);
+            const remaining = range.getBoundingClientRect();
+            const ideal = node.querySelector("small")!.getBoundingClientRect();
+            return {
+              remaining: {
+                right: remaining.right,
+                top: remaining.top,
+                bottom: remaining.bottom,
+              },
+              ideal: { left: ideal.left, top: ideal.top, bottom: ideal.bottom },
+            };
+          });
+        expect(labels.ideal.left).toBeGreaterThan(labels.remaining.right + 3);
+        expect(labels.ideal.top).toBeLessThan(labels.remaining.bottom);
+        expect(labels.ideal.bottom).toBeGreaterThan(labels.remaining.top);
+        await expect(header.locator(".expand-chart")).toBeVisible();
+        const drawing = card.locator(".compact-plot svg");
+        await expect(drawing).toBeVisible();
+        const plotBox = (await drawing.boundingBox())!;
+        const headerBox = (await header.boundingBox())!;
+        const cardBox = (await card.boundingBox())!;
+        expect(plotBox.y).toBeGreaterThanOrEqual(
+          headerBox.y + headerBox.height,
+        );
+        expect(Math.abs(plotBox.x - headerBox.x)).toBeLessThan(1);
+        expect(Math.abs(plotBox.width - headerBox.width)).toBeLessThan(1);
+        expect(cardBox.height).toBeLessThanOrEqual(160);
+      }
+      if (width === 640)
+        await page.screenshot({
+          path: `artifacts/widget-name-above-${member}.png`,
+          fullPage: true,
+        });
+    }
+  }
+  await page.locator(".expand-chart").first().click();
+  await expect(page.locator(".chart-dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
 });

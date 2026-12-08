@@ -9,6 +9,7 @@ export interface Revision {
   inScope: boolean;
   remaining: number | null;
   completed: number | null;
+  iterationPath?: string;
 }
 
 export interface DailyProgress {

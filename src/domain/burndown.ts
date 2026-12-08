@@ -14,6 +14,8 @@ export type ChangeKind =
   | "created"
   | "scope-in"
   | "scope-out"
+  | "iteration-in"
+  | "iteration-out"
   | "transfer-in"
   | "transfer-out"
   | "remaining-change";
@@ -140,13 +142,22 @@ export function buildBurndowns(input: BurndownInput): MemberBurndown[] {
       previous?.inScope &&
       next.inScope &&
       previous.assigneeId !== next.assigneeId;
+    const iterationMoved = Boolean(
+      previous?.iterationPath &&
+      next.iterationPath &&
+      previous.iterationPath.toLowerCase() !== next.iterationPath.toLowerCase(),
+    );
     if (previous?.inScope && (!next.inScope || moved)) {
       add(
         previous.assigneeId,
         day,
         {
           id: next.id,
-          kind: moved ? "transfer-out" : "scope-out",
+          kind: moved
+            ? "transfer-out"
+            : iterationMoved
+              ? "iteration-out"
+              : "scope-out",
           delta: previous.remaining === null ? null : -previous.remaining,
         },
         next.changedAt,
@@ -158,7 +169,13 @@ export function buildBurndowns(input: BurndownInput): MemberBurndown[] {
         day,
         {
           id: next.id,
-          kind: moved ? "transfer-in" : previous ? "scope-in" : "created",
+          kind: moved
+            ? "transfer-in"
+            : previous
+              ? iterationMoved
+                ? "iteration-in"
+                : "scope-in"
+              : "created",
           delta: next.remaining,
         },
         next.changedAt,
@@ -201,14 +218,9 @@ export function buildBurndowns(input: BurndownInput): MemberBurndown[] {
       (sum, value) => sum + (value ?? 0),
       0,
     );
-    const idealUnavailable =
-      baseline === null
-        ? "開始時の残作業が不明"
-        : capacities.some((value) => value === null)
-          ? "Capに未設定あり"
-          : total <= 0
-            ? "期間のCap合計が0"
-            : null;
+    const idealUnavailable = capacities.some((value) => value === null)
+      ? "Capに未設定あり"
+      : null;
     let cumulative = 0;
     const points: BurndownPoint[] = [
       {
@@ -217,7 +229,7 @@ export function buildBurndowns(input: BurndownInput): MemberBurndown[] {
         status:
           start > cutoffDay ? "future" : baselineKnown ? "known" : "missing",
         remaining: baseline,
-        ideal: idealUnavailable ? null : baseline,
+        ideal: idealUnavailable ? null : total,
         capacity: null,
         changes: [],
         openingRemaining: null,
@@ -240,10 +252,8 @@ export function buildBurndowns(input: BurndownInput): MemberBurndown[] {
         status,
         openingRemaining: points.at(-1)!.remaining,
         remaining: status === "known" ? (row?.remaining ?? 0) : null,
-        // The original baseline stays fixed when scope changes during the Sprint.
-        ideal: idealUnavailable
-          ? null
-          : baseline! * Math.max(0, 1 - cumulative / total),
+        // Planned remaining capacity is independent of actual workload and scope changes.
+        ideal: idealUnavailable ? null : Math.max(0, total - cumulative),
         capacity: capacities[index] ?? null,
         progress: status === "known" ? row : undefined,
         changes:

@@ -29,11 +29,12 @@ if (!customElements.get("sprint-team-pulse-plot"))
 
 export function responsivePlot(
   render: (width: number, height: number) => HTMLElement,
+  className = "compact-plot-host",
 ): HTMLElement {
   const host = document.createElement(
     "sprint-team-pulse-plot",
   ) as ResponsivePlot;
-  host.className = "compact-plot-host";
+  host.className = className;
   host.renderSize = (width, height) =>
     host.replaceChildren(render(width, height));
   return host;

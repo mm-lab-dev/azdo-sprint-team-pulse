@@ -29,9 +29,85 @@ The application code and version are unchanged. CI now retains the inspection re
 
 ## Real-host acceptance record
 
-Status: **pending**. No Marketplace upload or publication was performed.
+Status: **updated candidate awaiting real-host retest**. The user supplied the WIQL and an HTTP 400 response stating that a time cannot be supplied when querying with date precision. This confirms the WIQL time-precision mismatch in the original candidate. No Marketplace upload or publication was performed by this agent.
 
 Before public release, record the tester, test date, exact candidate SHA-256, Azure DevOps host, browser/version and results for every check in [TESTING](../TESTING.md). Include failures and their resolutions; a rebuilt archive needs a new hash and acceptance record.
+
+## 0.1.1 candidate — WIQL time precision
+
+Prepared on 2026-12-07. The candidate WIQL contains a UTC timestamp but previously omitted `timePrecision=true`. The request now enables time precision as documented by [Microsoft](https://learn.microsoft.com/en-us/rest/api/azure/devops/wit/wiql/query-by-wiql?view=azure-devops-rest-7.1). The timestamp boundary and report calculation remain unchanged. The user's subsequent server-response screenshot confirms this mismatch as the cause of the reported HTTP 400.
+
+- `npm run check`: 107 tests passed, TypeScript checking and production build passed. The new regression test failed before the request parameter was added and passed afterward.
+- `npm run test:e2e`: all 5 tests passed. The synthetic host now returns HTTP 400 when timestamp WIQL omits time precision, exercising configuration preview and widget load/reload against this condition.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.1.vsix`; package identity and all 20 packaged files verified.
+- SHA-256: `81062aa3e0f3487ee3cb95bfe26c6cfd544dd5191cce59cbd839a7165ac626f7`.
+- Real-host confirmation: pending. Update the installed extension to this candidate and repeat the configuration preview and saved widget load. If HTTP 400 persists, identify the failing API and response message before attributing the error to WIQL.
+
+## 0.1.2 candidate — Boards hub correction
+
+Prepared on 2026-12-07. The Boards hub previously opened the shared widget configuration form. It now opens the full report with inline team, Sprint, member, chart/table, language, time-zone and unit controls. The host team is selected when available (or the only available team); exactly one current Sprint is selected automatically. When none is current, the report waits for an explicit Sprint selection. No widget save or preview is required to use the hub. Report errors retain the toolbar and allow retry; changing the team clears the previous report and dependent Sprint selection. The WIQL time-precision fix is included.
+
+- `npm run check`: 107 tests passed, TypeScript checking and production build passed.
+- `npm run test:e2e`: 8 tests passed, including three hub tests for startup and chart/table/language changes, clearing/reselecting the team, report-error retry and manual Sprint selection when none is current.
+- `npm run format:check`: passed.
+- Synthetic host screenshots visually reviewed: `artifacts/hub-report.png` and `artifacts/hub-error.png`.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.2.vsix`; identity and all 20 packaged files verified.
+- SHA-256: `10d92dd6fda096e7c875512d69d0e0b48cd20b5ede14bb1190e24b3df329bef5`.
+- Real-host verification of the updated hub and WIQL request remains pending.
+
+## 0.1.3 candidate — Capacity roster, effort and filters
+
+Prepared on 2026-12-07 following user reports about configuration preview, unexpected members, ideal-line origin, unknown totals and iteration moves.
+
+- Configuration preview removed from the panel; direct validation/save and widget load/reload tested.
+- Display roster and configuration member choices come from positive daily activities in the selected Sprint's capacity settings. Members without Tasks remain visible; unconfigured and all-zero profiles are excluded.
+- Ideal values are total Sprint capacity minus cumulative daily capacity. Tests cover working days, leave, weekends, zero capacity, future Sprints and independence from missing or changing actual workload.
+- Blank effort in full API revisions becomes zero; invalid values and unavailable history remain failures. Regression coverage verifies blank-to-value arithmetic without turning the member's entire report unknown.
+- Historical iteration entry, exit and re-entry are replayed from API revision fixtures and explicitly labeled. Moves are separate from work reduction; moved-out Tasks remain candidates through the project change query.
+- Timeline was read as a reference only. The hub separates team/Sprint controls from display filters, uses checkbox member selection with select/clear all, restores filters by host/project/user/team and selects the current, next or last Sprint. Storage-blocked and malformed-preference behavior is covered by unit tests.
+- `npm run check`: 114 tests passed, TypeScript checking and production build passed.
+- `npm run test:e2e`: 9 tests passed, including blank totals, positive-capacity roster, filter selection, reload and team isolation.
+- `npm run format:check`: passed.
+- Synthetic README/listing screenshots regenerated and visually reviewed. Hub/filter screenshots: `artifacts/hub-report.png` and `artifacts/hub-capacity-filter.png`.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.3.vsix`; identity and all 20 packaged files verified.
+- SHA-256: `51563d2c7a809dc5fce02c091cff3b0c5a3689dad0ad944a8117b7a03880604c` (rebuilt after simplifying the changelog).
+- Real-host retest against the user's Tasks and capacity settings remains pending. No upload or publication was performed.
+
+## 0.1.4 candidate — Main-screen chart sizing and dates
+
+- Main-screen member cards are capped at 560px. Expanded charts retain their separate larger dialog width; widgets continue to follow tile dimensions.
+- Full charts use measured width and a 280px plot height, preserving readable font sizes. Date labels keep at least 56px between anchors and reserve space for the last date.
+- `npm run check`: 114 tests passed; type checking and production build passed. `npm run test:e2e`: 10 tests passed, including a 19-day Sprint at 2100px, 760px and 390px viewports, date-label bounding-box checks and expanded-chart width greater than the normal chart.
+- Screenshots reviewed: `artifacts/hub-single-member-wide.png`, `artifacts/hub-single-member-expanded.png` and regenerated README overview.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.4.vsix`; all 20 packaged files verified. SHA-256: `e8e114ae6fa114cda783195f9740651a539487fe22c4ca15ee6aee9575f38341`.
+- The user clarified that the reported screenshot concerned date labels and that Remaining Work was blank or zero. No change to effort arithmetic was made in this candidate. Real-host retest remains pending.
+
+## 0.1.5 candidate — Main report and dashboard cleanup
+
+- Modern main-screen header and controls following Timeline placement: language at the upper right, refresh beside team/Sprint controls. Removed the live-data notice, repeated iteration summary and future-day plot label. Chart help and calculation notes are collapsed; narrow-screen filters wrap without overlap.
+- Main report and widget follow the SDK user's time zone, using the bundled CLDR 48 mapping for Windows IDs. Tests cover all 139 mappings, IANA IDs, fallback and DST date boundaries. Old stored zones do not override the host setting.
+- Effort units remain explicit (h/d/units): project APIs do not reliably expose the team's unit convention. No numeric conversion or guessed unit is applied.
+- Widget rows capped at 160px. Removed LIVE tag and configuration heading, source selector, timezone selector and refresh button. An accessible refresh icon reloads the actual widget. Legacy demo configurations require real-data setup; production sample entry routes are blocked.
+- `npm run check`: 118 tests passed; type checking/build passed. `npm run test:e2e`: 11 tests passed, covering automatic-zone save/load, refresh requests, row-height cap, header placement, removed controls and narrow-screen overflow.
+- Production-browser smoke check: root, `?demo=widget` and `?demo=config` show the Azure DevOps entry message without sample screens.
+- Screenshots reviewed: `artifacts/hub-modern.png`, `artifacts/hub-modern-narrow.png`, `artifacts/widget-single-member.png`, `artifacts/widget-configuration.png` and refreshed README assets. Unicode license included in generated notices.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.5.vsix`; 20 files verified. SHA-256: `61d64327007fa418798348fa64286e8c1acf19242d7f551906548db98bca7c58`.
+- Real-host acceptance remains pending; no upload or publication performed.
+
+## 0.1.6 candidate — Widget member header above chart
+
+Prepared on 2026-12-08. Each widget member now has the name on the upper left and remaining work, ideal value and details button on the upper right, followed by a full-width plot. Long names wrap. Member blocks retain the 160px height cap and use a 96px minimum before scrolling; the main screen and table layout are unchanged.
+
+- `npm run check`: 118 tests passed; type checking/build passed. `npm run test:e2e`: 12 tests passed, including one/four-member layouts at 360px and 640px, header/plot bounding boxes, row-height cap, long names and details opening.
+- Screenshots reviewed: `artifacts/widget-single-member.png`, `artifacts/widget-name-above-aki.png`, `artifacts/widget-name-above-all.png` and refreshed dashboard listing assets.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.6.vsix`; 20 files verified. SHA-256: `35498d20e5848d991e2444b9776eafd4b78dfb13becd387420b524db26e4cd75`.
+- Real-host confirmation remains pending; no upload or publication performed.
+
+## 0.1.7 candidate — Single-line widget values
+
+- Remaining work and ideal values now share one baseline in the member header. Verified visually with one/four members and long names, and with bounding-box assertions at 360px and 640px.
+- `npm run check`: 118 tests passed; build passed. `npm run test:e2e`: 12 tests passed. README/widget assets regenerated.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.7.vsix`; 20 files verified. SHA-256: `ed7342866aae36467743c35cb0f22894040b7fb3f3c4ca6746e5b2ff11d3a3fc`. Real-host confirmation pending.
 
 The exact commands are maintained in [development](development.md). Package checksums and browser failure artifacts are written under ignored `artifacts/`.
 

@@ -1,5 +1,9 @@
 import type { Settings } from "../dashboard/settings";
-import { validateDay, type DaysOff } from "../domain/capacity";
+import {
+  hasPlannedCapacity,
+  validateDay,
+  type DaysOff,
+} from "../domain/capacity";
 import { localDay, type Revision } from "../domain/progress";
 import type {
   Choice,
@@ -19,6 +23,13 @@ interface RawRevision {
 interface Area {
   value: string;
   includeChildren: boolean;
+}
+interface RawCapacities {
+  teamMembers: {
+    teamMember: { id: string; displayName: string };
+    activities: { capacityPerDay: number }[];
+    daysOff: { start: string; end: string }[];
+  }[];
 }
 const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
 const normalized = (value: unknown) => String(value ?? "").toLowerCase();
@@ -73,7 +84,9 @@ export function mapRevision(
     throw new Error("Invalid work item revision");
   const effort = (key: string) => {
     const value = f[key];
-    if (value === undefined || value === null) return null;
+    // Blank numeric fields in a successfully retrieved full revision mean no entered work.
+    // Missing/unreadable revision history is rejected at retrieval, never converted to zero.
+    if (value === undefined || value === null) return 0;
     if (typeof value !== "number" || !Number.isFinite(value))
       throw new Error("Invalid work item effort value");
     return value;
@@ -90,6 +103,7 @@ export function mapRevision(
       normalized(f["System.State"]) !== "removed",
     remaining: effort("Microsoft.VSTS.Scheduling.RemainingWork"),
     completed: effort("Microsoft.VSTS.Scheduling.CompletedWork"),
+    iterationPath: String(f["System.IterationPath"] ?? ""),
   };
 }
 function ranges(values: { start: string; end: string }[] = []): DaysOff[] {
@@ -145,7 +159,25 @@ export class AzureRepository implements PulseRepository {
       }))
       .sort((a, b) => a.start.localeCompare(b.start));
   }
-  async members(teamId: string): Promise<Choice[]> {
+  async members(teamId: string, iterationId?: string): Promise<Choice[]> {
+    if (iterationId) {
+      const capacity = await this.http.request<RawCapacities>(
+        `${this.teamPath(teamId)}/iterations/${encodeURIComponent(iterationId)}/capacities`,
+      );
+      return capacity.teamMembers
+        .filter((value) =>
+          hasPlannedCapacity({
+            activities: value.activities.map(
+              (activity) => activity.capacityPerDay,
+            ),
+            daysOff: [],
+          }),
+        )
+        .map((value) => ({
+          id: value.teamMember.id,
+          name: value.teamMember.displayName,
+        }));
+    }
     const result: Choice[] = [];
     for (let skip = 0; skip < 10_000; skip += 100) {
       const page = await this.http.request<{
@@ -183,25 +215,19 @@ export class AzureRepository implements PulseRepository {
         .slice(0, 10),
     );
     const path = this.teamPath(settings.teamId);
-    const [teams, roster, fields, teamSettings, teamOff, capacity] =
-      await Promise.all([
-        this.teams(),
-        this.members(settings.teamId),
-        this.http.request<{ field: { referenceName: string }; values: Area[] }>(
-          path + "/teamfieldvalues",
-        ),
-        this.http.request<{ workingDays: string[] }>(path),
-        this.http.request<{ daysOff: { start: string; end: string }[] }>(
-          `${path}/iterations/${encodeURIComponent(sprint.id)}/teamdaysoff`,
-        ),
-        this.http.request<{
-          teamMembers: {
-            teamMember: { id: string; displayName: string };
-            activities: { capacityPerDay: number }[];
-            daysOff: { start: string; end: string }[];
-          }[];
-        }>(`${path}/iterations/${encodeURIComponent(sprint.id)}/capacities`),
-      ]);
+    const [teams, fields, teamSettings, teamOff, capacity] = await Promise.all([
+      this.teams(),
+      this.http.request<{ field: { referenceName: string }; values: Area[] }>(
+        path + "/teamfieldvalues",
+      ),
+      this.http.request<{ workingDays: string[] }>(path),
+      this.http.request<{ daysOff: { start: string; end: string }[] }>(
+        `${path}/iterations/${encodeURIComponent(sprint.id)}/teamdaysoff`,
+      ),
+      this.http.request<RawCapacities>(
+        `${path}/iterations/${encodeURIComponent(sprint.id)}/capacities`,
+      ),
+    ]);
     if (
       fields.field.referenceName !== "System.AreaPath" ||
       !fields.values.length
@@ -224,7 +250,7 @@ export class AzureRepository implements PulseRepository {
       )
     )
       throw new Error("Invalid team working days");
-    const names = new Map(roster.map((value) => [value.id, value.name]));
+    const names = new Map<string, string>();
     const capacities: PulseData["capacities"] = new Map();
     for (const member of capacity.teamMembers) {
       names.set(member.teamMember.id, member.teamMember.displayName);
@@ -241,7 +267,7 @@ export class AzureRepository implements PulseRepository {
       });
     }
     const query = await this.http.request<{ workItems: { id: number }[] }>(
-      `/${encodeURIComponent(this.project.id)}/_apis/wit/wiql?$top=1001`,
+      `/${encodeURIComponent(this.project.id)}/_apis/wit/wiql?$top=1001&timePrecision=true`,
       { query: candidateQuery(this.project.name, sprint) },
     );
     if (query.workItems.length > 1000)
@@ -252,7 +278,6 @@ export class AzureRepository implements PulseRepository {
     let fetched = 0,
       next = 0;
     const revisions: Revision[] = [];
-    const scopeMembers = new Set<string>();
     const worker = async () => {
       while (next < ids.length) {
         const id = ids[next++]!;
@@ -279,9 +304,6 @@ export class AzureRepository implements PulseRepository {
           (value) => Date.parse(value.changedAt) <= Date.parse(asOf),
         );
         if (!visible.some((value) => value.inScope)) continue;
-        for (const value of visible)
-          if (value.inScope && value.assigneeId)
-            scopeMembers.add(value.assigneeId);
         const before = visible
           .filter(
             (value) =>
@@ -298,14 +320,17 @@ export class AzureRepository implements PulseRepository {
       }
     };
     await Promise.all(Array.from({ length: Math.min(4, ids.length) }, worker));
-    // Include past assignees represented in this Sprint, not identities from unrelated history.
+    // The Sprint capacity roster is authoritative, regardless of current team membership
+    // or assignees found in historical Tasks. Keep all revisions for scope replay.
     const members = new Map(
-      [...names].filter(
-        ([id]) =>
-          roster.some((value) => value.id === id) ||
-          capacities.has(id) ||
-          scopeMembers.has(id),
-      ),
+      capacity.teamMembers
+        .filter((value) =>
+          hasPlannedCapacity(capacities.get(value.teamMember.id)),
+        )
+        .map((value): [string, string] => [
+          value.teamMember.id,
+          value.teamMember.displayName,
+        ]),
     );
     return {
       teamName:

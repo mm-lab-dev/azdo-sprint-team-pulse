@@ -9,18 +9,20 @@ A read-only Azure DevOps extension that shows each member's Sprint progress with
 This is a release candidate. Before a public Marketplace release, share/install the VSIX in a test organization and complete the host acceptance checks.
 
 1. Add **Sprint Team Pulse** to your project dashboard.
-2. Open configuration and select **Azure DevOps**, a team and a Sprint, or enable **Follow the current Sprint**.
-3. Choose members, table/chart, language, time zone and effort units. Preview, then save.
+2. Open configuration and select a team and Sprint, or enable **Follow the current Sprint**.
+3. Choose members, table/chart, language and effort units, then save. Refresh data using the widget's upper-right icon.
 
-Open **Boards → Sprint Team Pulse** for full charts and daily tables. Select a date in a chart to see hourly candles and the recorded changes.
+Each widget chart has the member name on top, with remaining work, ideal value and details on the right. The chart fills the width below; multiple members are stacked vertically.
+
+Open **Boards → Sprint Team Pulse** for full charts and daily tables. The toolbar selects a team and Sprint; the current host team (or first team) and current Sprint are selected automatically, falling back to the next or last Sprint. Language is in the page header; refresh is beside the Sprint controls. Display filters offer member checkboxes with **Select all / Clear all** and chart/table options. Effort units are under **Display options**. Filters are remembered per organization, project, user and team. Select a chart date for hourly candles and recorded changes.
 
 ![Compact dashboard widget using synthetic sample data](https://raw.githubusercontent.com/mm-lab-dev/azdo-sprint-team-pulse/main/resources/readme/dashboard.png)
 
 ## Read the charts
 
 - **Body:** previous close to today's close. Orange means an increase; teal means a decrease.
-- **Wicks:** intraday high/low. **Blue line:** closing workload. **Dashed line:** ideal workload based on capacity.
-- Details separate work updates from Task additions, transfers and other scope changes. Missing values stay unknown.
+- **Wicks:** intraday high/low. **Blue line:** closing workload. **Dashed line:** remaining planned capacity (total Sprint capacity minus cumulative daily capacity), independent of the starting workload.
+- Details separate work updates from Task additions, iteration moves, transfers and other scope changes. Blank effort fields count as zero; unreadable history fails the report.
 
 In tables, **Work change** is net daily Remaining Work updates, **Capacity ratio** is −work change / Cap × 100, and **Completed change** is the daily Completed Work delta. Recorded reductions are not measured working hours or individual productivity.
 
@@ -28,8 +30,12 @@ In tables, **Work change** is net daily Remaining Work updates, **Capacity ratio
 
 Japanese and English are supported. **Automatic** follows the Azure DevOps culture, using English for other languages. Capacity uses team working days, days off and activity settings. Use the same units for effort and capacity.
 
+The main report and widget follow the Azure DevOps user's time zone automatically, including daylight saving time. If the host zone is unavailable, the browser zone is used. This is a user setting, not a project setting. Effort units cannot be reliably inferred from project APIs: choose hours, days or units to match your team's convention. Values are never converted automatically.
+
+Only members with a positive daily capacity configured for the selected Sprint are displayed, including members with no Tasks. Unconfigured and zero-capacity members are excluded.
+
 Supports standard Agile Tasks in Azure DevOps Services. History covers currently readable, non-deleted work items; deleted items, cross-project moves and inaccessible history cannot be reconstructed completely. Limits: 93 Sprint days, 1,000 candidate items, 10,000 revisions per item and 50,000 revisions per report. Failed or oversized requests do not produce partial totals.
 
-No PAT is needed. The extension does not write work items or send business data to external servers. Only widget settings are saved to the dashboard. Screenshots and DEMO views use synthetic data.
+No PAT is needed. The extension does not write work items or send business data to external servers. Only widget settings are saved to the dashboard. Installed widgets use real Azure DevOps data, without a sample-data selector or LIVE tag. Documentation screenshots use synthetic development fixtures.
 
 [Support](SUPPORT.md) · [MIT License](LICENSE)

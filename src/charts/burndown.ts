@@ -93,11 +93,14 @@ function plot(
   compact: boolean,
   style: GraphStyle,
 ): HTMLElement {
-  return compact
-    ? responsivePlot((width, height) =>
-        drawPlot(chart, scale, unit, true, style, { width, height }),
-      )
-    : drawPlot(chart, scale, unit, false, style);
+  return responsivePlot(
+    (width, height) =>
+      drawPlot(chart, scale, unit, compact, style, {
+        width,
+        height: compact ? height : height - 140,
+      }),
+    compact ? "compact-plot-host" : "full-plot-host",
+  );
 }
 
 function drawPlot(
@@ -129,9 +132,9 @@ function drawPlot(
     ),
   );
   const left = compact ? 10 : 48,
-    right = compact ? size.width - 10 : 418,
+    right = size.width - (compact ? 10 : 24),
     top = compact ? 4 : 28,
-    bottom = compact ? size.height - 4 : 214;
+    bottom = size.height - (compact ? 4 : 42);
   const firstDate = Date.parse(`${chart.points[0]!.day}T00:00:00Z`);
   const lastDate = Date.parse(`${chart.points.at(-1)!.day}T00:00:00Z`);
   const x = (point: BurndownPoint) =>
@@ -159,14 +162,6 @@ function drawPlot(
         class: "future-region",
       }),
     );
-    if (!compact)
-      drawing.append(
-        svg(
-          "text",
-          { x: right, y: 18, "text-anchor": "end", class: "axis-label" },
-          t("未来日"),
-        ),
-      );
   }
   if (!compact)
     drawing.append(
@@ -200,12 +195,15 @@ function drawPlot(
         ),
       );
   }
-  const stride = Math.max(1, Math.ceil(chart.points.length / 7));
+  let lastLabelX = -Infinity;
   for (const [index, point] of chart.points.entries()) {
     if (
       !compact &&
-      (index % stride === 0 || index === chart.points.length - 1)
+      (index === 0 ||
+        index === chart.points.length - 1 ||
+        (x(point) - lastLabelX >= 56 && right - x(point) >= 56))
     ) {
+      lastLabelX = x(point);
       drawing.append(
         svg(
           "text",
@@ -214,6 +212,7 @@ function drawPlot(
             y: bottom + 24,
             "text-anchor": "middle",
             class: "axis-label",
+            "data-axis": "date",
           },
           point.baseline ? t("開始") : point.day.slice(5).replace("-", "/"),
         ),
@@ -536,8 +535,10 @@ export function renderBurndowns(
     ),
   );
   section.append(legend);
-  if (!compact)
-    section.append(
+  if (!compact) {
+    const help = element("details", "chart-help");
+    help.append(element("summary", "", t("グラフの見方")));
+    help.append(
       element(
         "p",
         "chart-interaction-hint",
@@ -546,8 +547,7 @@ export function renderBurndowns(
         ),
       ),
     );
-  if (!compact)
-    section.append(
+    help.append(
       element(
         "p",
         "muted",
@@ -560,6 +560,8 @@ export function renderBurndowns(
             ),
       ),
     );
+    section.append(help);
+  }
   const grid = element("div", "burndown-grid");
   if (compact)
     grid.style.setProperty(
@@ -644,7 +646,7 @@ export function renderBurndowns(
       );
       if (chart.idealUnavailable)
         value.title += `\n${t("理想線なし：{reason}", { reason: t(chart.idealUnavailable) })}`;
-      card.append(value);
+      header.insertBefore(value, expand);
     } else if (chart.idealUnavailable)
       card.append(
         element(

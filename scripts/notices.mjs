@@ -18,4 +18,8 @@ text +=
   "Host-bootstrap and dashboard integration patterns reference azdo-sprint-timeline\nCopyright (c) 2026 mm-lab — MIT License (see LICENSE).\n\n";
 text +=
   "The Vite-generated module-preload helper is distributed under the MIT License.\nCopyright (c) 2019-present, Yuxi (Evan) You and Vite contributors.\nThe MIT license terms above also apply to that helper.\n";
-writeFileSync("THIRD_PARTY_NOTICES.txt", text);
+text +=
+  "\nUnicode CLDR 48 Windows-to-IANA timezone mapping (territory 001)\nhttps://github.com/unicode-org/cldr/tree/release-48\n" +
+  readFileSync("docs/licenses/UNICODE-3.0.txt", "utf8") +
+  "\n";
+writeFileSync("THIRD_PARTY_NOTICES.txt", text.trimEnd() + "\n");

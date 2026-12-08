@@ -2,14 +2,26 @@ import { expect, test, type Page } from "@playwright/test";
 
 // Exercises the SDK-facing callbacks and real repository/transport against synthetic responses.
 // This is a contract simulation, not Azure DevOps installation acceptance.
-async function host(page: Page) {
+async function host(
+  page: Page,
+  options: {
+    failQuery?: () => boolean;
+    blankWork?: boolean;
+    extraCapacity?: boolean;
+    sprintFinish?: string;
+    hostTimeZone?: string;
+    memberName?: string;
+  } = {},
+) {
   await page.route("**/azure-devops-extension-sdk.js*", (route) =>
     route.fulfill({
       contentType: "application/javascript",
       body: `
       window.pulseHost={registrations:{},notifications:[]};
       export const init=async()=>{}, ready=async()=>{}, notifyLoadSucceeded=async()=>{}, resize=()=>{};
-      export const getPageContext=()=>({globalization:{culture:'en-US'}});
+      export const getPageContext=()=>({globalization:{culture:'en-US',timeZoneId:${JSON.stringify(options.hostTimeZone ?? "Tokyo Standard Time")}}});
+      export const getTeamContext=()=>({id:'team',name:'Synthetic Team'});
+      export const getHost=()=>({id:'synthetic-host'}), getUser=()=>({id:'synthetic-user'});
       export const getService=async()=>({getProject:async()=>({id:'project',name:'Project'}),getResourceAreaLocation:async()=> 'https://dev.azure.com/synthetic'});
       export const getAccessToken=async()=> 'synthetic-token';
       export const getContributionId=()=> 'mm-lab.azdo-sprint-team-pulse.'+(location.search.includes('widget-config')?'sprint-team-pulse-configuration':'sprint-team-pulse-widget');
@@ -35,7 +47,12 @@ async function host(page: Page) {
     requests.push({ method: request.method(), path });
     let json: unknown;
     if (path.endsWith("/teams"))
-      json = { value: [{ id: "team", name: "Synthetic Team" }] };
+      json = {
+        value: [
+          { id: "team", name: "Synthetic Team" },
+          { id: "team-two", name: "Other Synthetic Team" },
+        ],
+      };
     else if (path.endsWith("/members"))
       json = {
         value: [{ identity: { id: "a", displayName: "Sample Member" } }],
@@ -49,7 +66,7 @@ async function host(page: Page) {
             path: "Project\\Sprint",
             attributes: {
               startDate: "2026-12-07T00:00:00Z",
-              finishDate: "2026-12-20T00:00:00Z",
+              finishDate: `${options.sprintFinish ?? "2026-12-20"}T00:00:00Z`,
             },
           },
         ],
@@ -68,14 +85,48 @@ async function host(page: Page) {
       json = {
         teamMembers: [
           {
-            teamMember: { id: "a", displayName: "Sample Member" },
+            teamMember: {
+              id: "a",
+              displayName: options.memberName ?? "Sample Member",
+            },
             activities: [{ capacityPerDay: 6 }],
             daysOff: [],
           },
+          ...(options.extraCapacity
+            ? [
+                {
+                  teamMember: { id: "b", displayName: "Planned Member" },
+                  activities: [{ capacityPerDay: 3 }],
+                  daysOff: [],
+                },
+                {
+                  teamMember: { id: "zero", displayName: "Zero Capacity" },
+                  activities: [{ capacityPerDay: 0 }],
+                  daysOff: [],
+                },
+              ]
+            : []),
         ],
       };
-    else if (path.endsWith("/wiql")) json = { workItems: [{ id: 1 }] };
-    else if (path.endsWith("/revisions"))
+    else if (path.endsWith("/wiql")) {
+      const body = request.postDataJSON();
+      if (
+        options.failQuery?.() ||
+        (/T\d{2}:\d{2}:\d{2}/.test(body.query) &&
+          new URL(request.url()).searchParams.get("timePrecision") !== "true")
+      ) {
+        await route.fulfill({
+          status: 400,
+          json: {
+            message:
+              "You cannot supply a time with the date when running a query using date precision.",
+          },
+          headers: { "Access-Control-Allow-Origin": "*" },
+        });
+        return;
+      }
+      json = { workItems: [{ id: 1 }] };
+    } else if (path.endsWith("/revisions"))
       json = {
         value: [
           {
@@ -87,8 +138,12 @@ async function host(page: Page) {
               "System.IterationPath": "Project\\Sprint",
               "System.AreaPath": "Project",
               "System.AssignedTo": { id: "a", displayName: "Sample Member" },
-              "Microsoft.VSTS.Scheduling.RemainingWork": 10,
-              "Microsoft.VSTS.Scheduling.CompletedWork": 0,
+              "Microsoft.VSTS.Scheduling.RemainingWork": options.blankWork
+                ? null
+                : 10,
+              "Microsoft.VSTS.Scheduling.CompletedWork": options.blankWork
+                ? null
+                : 0,
             },
           },
         ],
@@ -101,10 +156,14 @@ async function host(page: Page) {
   });
   return requests;
 }
-test("host configuration notifies wrapped custom settings, validates save and reloads a LIVE widget", async ({
+test("host configuration saves automatic time zones and the widget reloads with a capped plot and refresh icon", async ({
   page,
 }) => {
-  const requests = await host(page);
+  await page.clock.install({ time: new Date("2026-12-16T12:00:00Z") });
+  const requests = await host(page, {
+    hostTimeZone: "Eastern Standard Time",
+    memberName: "Sample Member With A Long Display Name",
+  });
   await page.goto("/?view=widget-config");
   await page.waitForFunction(() =>
     Boolean((window as any).pulseHost?.implementation),
@@ -123,6 +182,14 @@ test("host configuration notifies wrapped custom settings, validates save and re
   await expect(
     page.locator('[name="teamId"] option[value="team"]'),
   ).toHaveCount(1);
+  await expect(
+    page.locator(
+      '.configuration h1, .configuration [name="source"], .configuration [name="timeZone"]',
+    ),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Refresh", exact: true }),
+  ).toHaveCount(0);
   expect(
     await page.evaluate(async () => {
       try {
@@ -135,6 +202,13 @@ test("host configuration notifies wrapped custom settings, validates save and re
   ).toBe(false);
   await page.locator('[name="teamId"]').selectOption("team");
   await page.locator('[name="iterationId"]').selectOption("sprint");
+  await expect(page.getByRole("status")).toHaveText(
+    "Save to apply these settings to the widget.",
+  );
+  await page.screenshot({
+    path: "artifacts/widget-configuration.png",
+    fullPage: true,
+  });
   const saved = await page.evaluate(
     async () => await (window as any).pulseHost.implementation.onSave(),
   );
@@ -143,6 +217,7 @@ test("host configuration notifies wrapped custom settings, validates save and re
     source: "azure",
     teamId: "team",
     iterationId: "sprint",
+    timeZone: "America/New_York",
   });
   const notification = await page.evaluate(() =>
     (window as any).pulseHost.notifications.at(-1),
@@ -151,15 +226,9 @@ test("host configuration notifies wrapped custom settings, validates save and re
     source: "azure",
     teamId: "team",
   });
-  await page
-    .getByRole("button", { name: "Configuration preview", exact: true })
-    .click();
-  await expect(page.locator(".configuration-preview .demo-badge")).toHaveText(
-    "LIVE",
-  );
   await expect(
-    page.locator(".configuration-preview .burndown-card"),
-  ).toHaveCount(1);
+    page.getByRole("button", { name: "Configuration preview", exact: true }),
+  ).toHaveCount(0);
   await page.goto("/?view=widget");
   await page.waitForFunction(() =>
     Boolean((window as any).pulseHost?.implementation),
@@ -171,9 +240,13 @@ test("host configuration notifies wrapped custom settings, validates save and re
       }),
     saved.customSettings.data,
   );
-  await expect(page.locator(".demo-badge")).toHaveText("LIVE");
+  await expect(page.locator(".demo-badge")).toHaveCount(0);
   await expect(page.locator(".widget-subtitle")).toContainText(
     "Synthetic Team",
+  );
+  await expect(page.locator(".widget-subtitle")).toHaveAttribute(
+    "title",
+    /America\/New_York/,
   );
   await page.evaluate(
     async (raw) =>
@@ -182,6 +255,33 @@ test("host configuration notifies wrapped custom settings, validates save and re
       }),
     saved.customSettings.data,
   );
+  await page.setViewportSize({ width: 640, height: 800 });
+  const plot = page.locator(".compact-plot svg").first();
+  await expect(plot).toBeVisible();
+  const memberHeading = page
+    .locator(".compact-burndowns .chart-header h2")
+    .first();
+  await expect(memberHeading).toHaveText(
+    "Sample Member With A Long Display Name",
+  );
+  expect(
+    await memberHeading.evaluate(
+      (node) => node.scrollWidth <= node.clientWidth,
+    ),
+  ).toBe(true);
+  await expect
+    .poll(async () => (await plot.boundingBox())!.height)
+    .toBeLessThanOrEqual(160);
+  const queryCount = requests.filter((r) => r.path.endsWith("/wiql")).length;
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect
+    .poll(() => requests.filter((r) => r.path.endsWith("/wiql")).length)
+    .toBeGreaterThan(queryCount);
+  await expect(page.locator(".burndown-card")).toHaveCount(1);
+  await page.screenshot({
+    path: "artifacts/widget-single-member.png",
+    fullPage: true,
+  });
   expect(
     requests.every(
       (r) =>
@@ -189,6 +289,234 @@ test("host configuration notifies wrapped custom settings, validates save and re
     ),
   ).toBe(true);
 });
+
+test("Boards hub opens the current team's full report with inline controls", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-16T00:00:00Z") });
+  await host(page);
+  await page.goto("/?view=hub");
+  await expect(page.locator('.toolbar [name="teamId"]')).toHaveValue("team");
+  await expect(page.locator('.toolbar [name="iterationId"]')).toHaveValue(
+    "sprint",
+  );
+  await expect(page.locator(".burndown-card")).toHaveCount(1);
+  await expect(
+    page.locator(
+      ".configuration, .save-settings, .configuration-preview, .widget",
+    ),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Settings", exact: true }),
+  ).toHaveCount(0);
+  await expect(page.locator(".notice")).toHaveCount(0);
+  await page.screenshot({ path: "artifacts/hub-report.png", fullPage: true });
+  await page.locator('.toolbar [name="display"]').selectOption("table");
+  await expect(page.locator("tbody tr")).toHaveCount(14);
+  await page.locator('.header-actions [name="language"]').selectOption("ja");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+  await expect(page.locator('.toolbar [name="teamId"]')).toHaveValue("team");
+  await page.locator('.toolbar [name="teamId"]').selectOption("team-two");
+  await expect(page.locator('.toolbar [name="iterationId"]')).toHaveValue(
+    "sprint",
+  );
+  await expect(page.locator(".burndown-card")).toHaveCount(1);
+  await page.locator('.toolbar [name="teamId"]').selectOption("team");
+  await expect(page.locator("tbody tr")).toHaveCount(14);
+});
+
+test("Boards hub keeps selection and retries a failed report without opening widget configuration", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-16T00:00:00Z") });
+  let fail = true;
+  await host(page, { failQuery: () => fail });
+  await page.goto("/?view=hub");
+  await expect(page.getByRole("alert")).toContainText("400");
+  await expect(page.locator('.toolbar [name="teamId"]')).toHaveValue("team");
+  await expect(page.locator('.toolbar [name="iterationId"]')).toHaveValue(
+    "sprint",
+  );
+  await expect(page.locator(".burndown-card, .configuration")).toHaveCount(0);
+  fail = false;
+  await page.screenshot({ path: "artifacts/hub-error.png", fullPage: true });
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(page.locator(".burndown-card")).toHaveCount(1);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("Boards hub selects the last Sprint like Timeline when none is current or upcoming", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2027-01-15T00:00:00Z") });
+  await host(page);
+  await page.goto("/?view=hub");
+  await expect(page.locator('.toolbar [name="iterationId"]')).toHaveValue(
+    "sprint",
+  );
+  await expect(page.locator(".burndown-card")).toHaveCount(1);
+});
+test("hub uses the capacity roster, zeroes blank effort and remembers member checkboxes per team", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-16T00:00:00Z") });
+  await host(page, { blankWork: true, extraCapacity: true });
+  await page.goto("/?view=hub");
+  await expect(page.locator(".burndown-card")).toHaveCount(2);
+  await expect(page.locator(".missing-label")).toHaveCount(0);
+  await expect(page.locator(".chart-detail").first()).toContainText(
+    "Remaining: 0.0 h",
+  );
+  await expect(page.locator(".chart-detail").first()).toContainText(
+    "Ideal: 12.0 h",
+  );
+  const filter = page.locator("details.member-filter");
+  await filter.locator("summary").click();
+  await expect(filter.getByRole("checkbox")).toHaveCount(2);
+  await expect(
+    filter.getByRole("checkbox", { name: "Member Zero Capacity", exact: true }),
+  ).toHaveCount(0);
+  await filter
+    .getByRole("checkbox", { name: "Member Sample Member", exact: true })
+    .uncheck();
+  await expect(page.locator(".burndown-card")).toHaveCount(1);
+  await expect(page.locator(".chart-header")).toContainText("Planned Member");
+  await page.reload();
+  await expect(page.locator(".burndown-card")).toHaveCount(1);
+  await expect(page.locator(".chart-header")).toContainText("Planned Member");
+  await page.getByLabel("Team", { exact: true }).selectOption("team-two");
+  await expect(page.locator(".burndown-card")).toHaveCount(2);
+  await page.getByLabel("Team", { exact: true }).selectOption("team");
+  await expect(page.locator(".burndown-card")).toHaveCount(1);
+  await filter.locator("summary").click();
+  await filter.getByRole("button", { name: "Clear all", exact: true }).click();
+  await expect(page.locator(".burndown-card")).toHaveCount(0);
+  await expect(page.getByRole("status")).toContainText("Nothing to display");
+  await page.reload();
+  await expect(page.getByRole("status")).toContainText("Nothing to display");
+  await filter.locator("summary").click();
+  await filter.getByRole("button", { name: "Select all", exact: true }).click();
+  await expect(page.locator(".burndown-card")).toHaveCount(2);
+  await page.screenshot({
+    path: "artifacts/hub-capacity-filter.png",
+    fullPage: true,
+  });
+});
+
+test("one member keeps a bounded chart height and readable non-overlapping dates on wide and narrow screens", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-16T00:00:00Z") });
+  await page.setViewportSize({ width: 2100, height: 1000 });
+  await host(page, { sprintFinish: "2026-12-25" });
+  await page.goto("/?view=hub");
+  const drawing = page.locator(".full-plot-host svg").first();
+  await expect(drawing).toBeVisible();
+  for (const width of [2100, 760, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect
+      .poll(async () =>
+        drawing.evaluate((svg) =>
+          Math.abs(
+            svg.getBoundingClientRect().width -
+              (svg as SVGSVGElement).viewBox.baseVal.width,
+          ),
+        ),
+      )
+      .toBeLessThan(1);
+    const box = await drawing.boundingBox();
+    expect(box!.height).toBeLessThanOrEqual(300);
+    expect(
+      (await page.locator(".burndown-card").first().boundingBox())!.width,
+    ).toBeLessThanOrEqual(560);
+    const labels = await drawing
+      .locator('[data-axis="date"]')
+      .evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const rect = node.getBoundingClientRect();
+          return { left: rect.left, right: rect.right, height: rect.height };
+        }),
+      );
+    expect(labels.length).toBeGreaterThanOrEqual(2);
+    for (let index = 1; index < labels.length; index++)
+      expect(labels[index]!.left).toBeGreaterThan(labels[index - 1]!.right + 2);
+    expect(labels.every((label) => label.height < 20)).toBe(true);
+  }
+  await page.setViewportSize({ width: 2100, height: 1000 });
+  await expect
+    .poll(async () =>
+      drawing.evaluate((svg) =>
+        Math.abs(
+          svg.getBoundingClientRect().width -
+            (svg as SVGSVGElement).viewBox.baseVal.width,
+        ),
+      ),
+    )
+    .toBeLessThan(1);
+  await page.screenshot({
+    path: "artifacts/hub-single-member-wide.png",
+    fullPage: true,
+  });
+  const normalWidth = (await drawing.boundingBox())!.width;
+  await page.locator(".expand-chart").first().click();
+  const expanded = page.locator(".chart-dialog .full-plot-host svg");
+  await expect(expanded).toBeVisible();
+  await expect
+    .poll(async () => (await expanded.boundingBox())!.width)
+    .toBeGreaterThan(normalWidth);
+  await page.screenshot({
+    path: "artifacts/hub-single-member-expanded.png",
+    fullPage: true,
+  });
+  await page.keyboard.press("Escape");
+});
+
+test("main report follows the host time zone, keeps language in the header and removes redundant labels", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-16T12:00:00Z") });
+  await host(page, { hostTimeZone: "Eastern Standard Time" });
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      'azdo-sprint-team-pulse.filters.v1:["synthetic-host","project","synthetic-user","team"]',
+      JSON.stringify({
+        version: 1,
+        excludedMembers: [],
+        timeZone: "Asia/Tokyo",
+        display: "table",
+        chartStyle: "candle",
+        unit: "units",
+      }),
+    );
+  });
+  await page.goto("/?view=hub");
+  await expect(page.locator("table caption")).toContainText("America/New_York");
+  await expect(page.locator("table caption")).toContainText("units");
+  await expect(page.locator('.header-actions [name="language"]')).toBeVisible();
+  await expect(
+    page.locator(".control-panel > .toolbar:first-child .refresh-report"),
+  ).toBeVisible();
+  await expect(page.locator('[name="timeZone"], .notice')).toHaveCount(0);
+  await expect(
+    page.getByText("Synthetic Team · Sample Sprint", { exact: false }),
+  ).toHaveCount(0);
+  await page.getByLabel("Display", { exact: true }).selectOption("chart");
+  await expect(page.locator(".burndown-card")).toHaveCount(1);
+  await expect(
+    page.locator("svg text").filter({ hasText: /^Future$/ }),
+  ).toHaveCount(0);
+  await page.getByLabel("Language", { exact: true }).selectOption("ja");
+  await page.screenshot({ path: "artifacts/hub-modern.png", fullPage: true });
+  await page.setViewportSize({ width: 390, height: 900 });
+  expect(
+    await page.evaluate(() => document.documentElement.scrollWidth),
+  ).toBeLessThanOrEqual(390);
+  await page.screenshot({
+    path: "artifacts/hub-modern-narrow.png",
+    fullPage: true,
+  });
+});
+
 test("a broken saved configuration can be repaired", async ({ page }) => {
   await host(page);
   await page.goto("/?view=widget-config");

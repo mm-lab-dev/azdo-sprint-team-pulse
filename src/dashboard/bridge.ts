@@ -16,20 +16,37 @@ import {
 import { setLanguage, t } from "../i18n";
 import { AzureRepository } from "../data/azure-repository";
 import { ReadOnlyHttp } from "../data/http";
-import { demoRepository } from "../data/demo-repository";
-import { defaults, parseSettings, validSettings } from "./settings";
+import {
+  defaults,
+  parseSettings,
+  validSettings,
+  type Settings,
+} from "./settings";
 import { ConfigurationPanel, resolveSprint } from "./configuration";
 import { renderWidget } from "./widget";
+import type { PreferenceScope } from "../features/hub-preferences";
+import { hostTimeZone } from "../features/host-settings";
+
+export let preferenceScope: PreferenceScope;
+export let automaticTimeZone: string;
 
 export async function initializeHost() {
   await SDK.init({ loaded: false, applyTheme: true });
   await SDK.ready();
   setLanguage("auto", SDK.getPageContext()?.globalization?.culture);
+  automaticTimeZone = hostTimeZone(
+    SDK.getPageContext()?.globalization?.timeZoneId,
+  );
   const page = await SDK.getService<IProjectPageService>(
     CommonServiceIds.ProjectPageService,
   );
   const project = await page.getProject();
   if (!project) throw new Error("Project context required");
+  preferenceScope = {
+    hostId: SDK.getHost().id,
+    projectId: project.id,
+    userId: SDK.getUser().id,
+  };
   const location = await SDK.getService<ILocationService>(
     CommonServiceIds.LocationService,
   );
@@ -49,18 +66,24 @@ export async function connect(configuration: boolean, root: HTMLElement) {
   const widgetLoad = async (widget: WidgetSettings) => {
     const generation = ++request;
     try {
-      const settings = parseSettings(widget.customSettings?.data ?? "");
+      const saved = parseSettings(widget.customSettings?.data ?? "");
+      const settings = {
+        ...saved,
+        source: "azure" as const,
+        timeZone: automaticTimeZone,
+      };
       setLanguage(settings.language);
-      if (!validSettings(settings)) {
+      if (saved.source === "demo" || !validSettings(settings)) {
         root.textContent = t("チームとスプリントを選択してください。");
         return WidgetStatusHelper.Unconfigured();
       }
       root.textContent = t("読み込み中…");
-      const repo = settings.source === "demo" ? demoRepository : live;
-      const resolved = await resolveSprint(repo, settings);
-      const data = await repo.load(resolved);
+      const resolved = await resolveSprint(live, settings);
+      const data = await live.load(resolved);
       if (generation === request)
-        root.replaceChildren(renderWidget(resolved, data));
+        root.replaceChildren(
+          renderWidget(resolved, data, () => widgetLoad(widget)),
+        );
       return WidgetStatusHelper.Success();
     } catch (error) {
       const message = t("読み込めませんでした。{message}", {
@@ -74,12 +97,21 @@ export async function connect(configuration: boolean, root: HTMLElement) {
     configuration
       ? {
           load: async (widget, context) => {
-            let settings;
+            let settings: Settings;
             try {
               settings = parseSettings(widget.customSettings?.data ?? "");
             } catch {
               settings = { ...defaults };
             }
+            if (settings.source === "demo")
+              settings = {
+                ...settings,
+                source: "azure",
+                teamId: "",
+                iterationId: "",
+                memberId: "all",
+              };
+            settings = { ...settings, timeZone: automaticTimeZone };
             setLanguage(settings.language);
             panel = new ConfigurationPanel(settings, live, (next, valid) => {
               if (valid)
