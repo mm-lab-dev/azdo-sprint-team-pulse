@@ -19,6 +19,7 @@ it("isolates preferences by host/project/user/team and retains exclusions when a
     ...preferences.read("a"),
     excludedMembers: ["old-member"],
     display: "table" as const,
+    idealCapacityPercent: 65,
   };
   preferences.save("a", filters);
   expect(new HubPreferences(scope, () => saved).read("a")).toEqual(filters);

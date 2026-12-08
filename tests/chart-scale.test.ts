@@ -19,6 +19,23 @@ const input = {
   asOf,
   timeZone: "Asia/Tokyo",
 };
+it("keeps full remaining capacity visible even with a zero-percent ideal and no workload", () => {
+  const charts = buildBurndowns({
+    ...input,
+    revisions: [],
+    idealCapacityPercent: 0,
+  });
+  const fullCapacity = Math.max(
+    ...charts.flatMap((chart) =>
+      chart.points.map((p) => p.remainingCapacity ?? 0),
+    ),
+  );
+  expect(fullCapacity).toBeGreaterThan(0);
+  for (const style of ["candle", "combined"] as const)
+    expect(combinedScale(charts, style).max).toBeGreaterThanOrEqual(
+      fullCapacity,
+    );
+});
 
 it("fits remaining work and negative daily reductions on a single axis including zero", () => {
   const scale = combinedScale(buildBurndowns(input));

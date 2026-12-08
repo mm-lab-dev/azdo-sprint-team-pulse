@@ -1,5 +1,6 @@
 import {
   capacityFor,
+  dayOffFor,
   type MemberCapacity,
   type TeamCalendar,
 } from "./capacity";
@@ -30,12 +31,15 @@ export interface BurndownPoint {
   status: "known" | "missing" | "future";
   remaining: number | null;
   ideal: number | null;
+  remainingCapacity: number | null;
   capacity: number | null;
+  dayOff: boolean;
   progress?: DailyProgress;
   changes: BurndownChange[];
   openingRemaining: number | null;
   intraday: IntradayObservation[];
   historyAvailable: boolean;
+  hasCompletedIncrease: boolean;
 }
 export interface IntradayObservation {
   at: string;
@@ -43,6 +47,7 @@ export interface IntradayObservation {
   change: BurndownChange;
 }
 export interface MemberBurndown {
+  idealCapacityPercent: number;
   memberId: string | null;
   name: string;
   points: BurndownPoint[];
@@ -51,6 +56,7 @@ export interface MemberBurndown {
   asOf: string;
 }
 export interface BurndownInput {
+  idealCapacityPercent?: number;
   revisions: readonly Revision[];
   days: readonly string[];
   members: ReadonlyMap<string | null, string>;
@@ -63,6 +69,9 @@ export interface BurndownInput {
 }
 
 export function buildBurndowns(input: BurndownInput): MemberBurndown[] {
+  const idealPercent = input.idealCapacityPercent ?? 80;
+  if (!Number.isInteger(idealPercent) || idealPercent < 0 || idealPercent > 100)
+    throw new Error("Invalid ideal capacity percentage");
   if (!input.days.length) return [];
   const requested = [...input.days].sort();
   const start = requested[0]!;
@@ -100,6 +109,7 @@ export function buildBurndowns(input: BurndownInput): MemberBurndown[] {
     Map<string, IntradayObservation[]>
   >();
   const states = new Map<number, Revision>();
+  const completedDays = new Map<string | null, Set<string>>();
   const add = (
     memberId: string | null,
     day: string,
@@ -147,6 +157,20 @@ export function buildBurndowns(input: BurndownInput): MemberBurndown[] {
       next.iterationPath &&
       previous.iterationPath.toLowerCase() !== next.iterationPath.toLowerCase(),
     );
+    // A positive Completed Work update belongs to the member who owned the
+    // Task continuously in scope. Transfers/creation/unknown values are not work.
+    if (
+      previous?.inScope &&
+      next.inScope &&
+      !moved &&
+      previous.completed !== null &&
+      next.completed !== null &&
+      next.completed > previous.completed
+    ) {
+      if (!completedDays.has(next.assigneeId))
+        completedDays.set(next.assigneeId, new Set());
+      completedDays.get(next.assigneeId)!.add(day);
+    }
     if (previous?.inScope && (!next.inScope || moved)) {
       add(
         previous.assigneeId,
@@ -229,12 +253,15 @@ export function buildBurndowns(input: BurndownInput): MemberBurndown[] {
         status:
           start > cutoffDay ? "future" : baselineKnown ? "known" : "missing",
         remaining: baseline,
-        ideal: idealUnavailable ? null : total,
+        remainingCapacity: idealUnavailable ? null : total,
+        ideal: idealUnavailable ? null : (total * idealPercent) / 100,
         capacity: null,
+        dayOff: false,
         changes: [],
         openingRemaining: null,
         intraday: [],
         historyAvailable: false,
+        hasCompletedIncrease: false,
       },
     ];
     for (const [index, day] of days.entries()) {
@@ -253,8 +280,14 @@ export function buildBurndowns(input: BurndownInput): MemberBurndown[] {
         openingRemaining: points.at(-1)!.remaining,
         remaining: status === "known" ? (row?.remaining ?? 0) : null,
         // Planned remaining capacity is independent of actual workload and scope changes.
-        ideal: idealUnavailable ? null : Math.max(0, total - cumulative),
+        remainingCapacity: idealUnavailable
+          ? null
+          : Math.max(0, total - cumulative),
+        ideal: idealUnavailable
+          ? null
+          : (Math.max(0, total - cumulative) * idealPercent) / 100,
         capacity: capacities[index] ?? null,
+        dayOff: dayOffFor(day, input.calendar, input.capacities.get(memberId)),
         progress: status === "known" ? row : undefined,
         changes:
           status === "known" ? (changes.get(memberId)?.get(day) ?? []) : [],
@@ -263,9 +296,11 @@ export function buildBurndowns(input: BurndownInput): MemberBurndown[] {
             ? []
             : (observations.get(memberId)?.get(day) ?? []),
         historyAvailable: status !== "future" && !unavailable.has(day),
+        hasCompletedIncrease: completedDays.get(memberId)?.has(day) ?? false,
       });
     }
     return {
+      idealCapacityPercent: idealPercent,
       memberId,
       name,
       points,

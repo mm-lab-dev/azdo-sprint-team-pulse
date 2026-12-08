@@ -1,6 +1,6 @@
 {
   "name": "azdo-sprint-team-pulse",
-  "version": "0.1.8",
+  "version": "0.1.14",
   "private": true,
   "type": "module",
   "description": "Read-only Azure DevOps Sprint burndowns with daily and hourly workload changes.",
@@ -26,6 +26,7 @@
     "format": "prettier --write src tests e2e scripts docs *.json *.ts *.md .github",
     "format:check": "prettier --check src tests e2e scripts docs *.json *.ts *.md .github",
     "assets:readme": "node scripts/screenshots.mjs",
+    "assets:navigation": "node scripts/navigation-icons.mjs",
     "build": "npm run typecheck && vite build",
     "check": "npm run test && npm run build",
     "package:vsix": "npm run build && node scripts/package.mjs"

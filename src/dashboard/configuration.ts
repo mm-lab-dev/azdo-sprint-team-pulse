@@ -217,6 +217,13 @@ export class ConfigurationPanel {
       opts(["h", "時間"], ["d", "日"], ["units", "単位"]),
       (unit) => this.patch({ unit: unit as Settings["unit"] }),
     );
+    choice(
+      "idealCapacityPercent",
+      "理想線（キャパシティ比）",
+      Array.from({ length: 101 }, (_, n) => ({ id: String(n), name: `${n}%` })),
+      (value) => this.patch({ idealCapacityPercent: Number(value) }),
+      this.settings.display !== "chart",
+    );
     const note = document.createElement("p");
     note.className = "muted";
     note.textContent = t("工数とキャパシティの単位をそろえてください。");

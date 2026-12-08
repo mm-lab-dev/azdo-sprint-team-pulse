@@ -12,6 +12,7 @@ export interface HubFilters {
   chartStyle: Settings["chartStyle"];
   timeZone: string;
   unit: Settings["unit"];
+  idealCapacityPercent: number;
 }
 const initial = (): HubFilters => ({
   excludedMembers: [],
@@ -19,6 +20,7 @@ const initial = (): HubFilters => ({
   chartStyle: defaults.chartStyle,
   timeZone: defaults.timeZone,
   unit: defaults.unit,
+  idealCapacityPercent: defaults.idealCapacityPercent,
 });
 
 /** Same scoping and memory fallback as Timeline; store preferences only, never reports. */
@@ -62,6 +64,7 @@ export class HubPreferences {
           chartStyle: settings.chartStyle,
           timeZone: settings.timeZone,
           unit: settings.unit,
+          idealCapacityPercent: settings.idealCapacityPercent,
         };
       }
     } catch {

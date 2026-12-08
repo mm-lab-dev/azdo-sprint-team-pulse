@@ -13,6 +13,8 @@ async function host(
     hostTimeZone?: string;
     memberName?: string;
     performanceScenario?: boolean;
+    completedStage?: () => number;
+    dailyScenario?: boolean;
   } = {},
 ) {
   // 12 Sprint Tasks across 3 people, plus 311 unrelated updated items.
@@ -222,6 +224,52 @@ async function host(
             ],
       };
     else throw new Error("Unexpected mocked API path: " + path);
+    if (path.endsWith("/revisions") && options.completedStage) {
+      const response = json as {
+        value: { id: number; rev: number; fields: Record<string, unknown> }[];
+      };
+      const baseline = response.value[0]!;
+      const changes = [
+        [8, 0],
+        [7, 2],
+        [8, 0],
+      ];
+      for (let index = 0; index < options.completedStage(); index++) {
+        response.value.push({
+          ...baseline,
+          rev: index + 2,
+          fields: {
+            ...baseline.fields,
+            "System.ChangedDate": `2026-12-16T0${index + 1}:00:00Z`,
+            "Microsoft.VSTS.Scheduling.RemainingWork": changes[index]![0],
+            "Microsoft.VSTS.Scheduling.CompletedWork": changes[index]![1],
+          },
+        });
+      }
+    }
+    if (path.endsWith("/revisions") && options.dailyScenario) {
+      const response = json as {
+        value: { id: number; rev: number; fields: Record<string, unknown> }[];
+      };
+      const baseline = response.value[0]!;
+      baseline.fields["Microsoft.VSTS.Scheduling.RemainingWork"] = 30;
+      for (const [index, [day, remaining]] of [
+        ["07", 18],
+        ["08", 13.2],
+        ["09", 15.2],
+        ["16", 12.2],
+      ].entries()) {
+        response.value.push({
+          ...baseline,
+          rev: index + 2,
+          fields: {
+            ...baseline.fields,
+            "System.ChangedDate": `2026-12-${day}T01:00:00Z`,
+            "Microsoft.VSTS.Scheduling.RemainingWork": remaining,
+          },
+        });
+      }
+    }
     await route.fulfill({
       json,
       headers: { "Access-Control-Allow-Origin": "*" },
@@ -229,6 +277,85 @@ async function host(
   });
   return requests;
 }
+test("daily charts and widget strips preserve candles and movement bars, use a 100% target and open details", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-16T12:00:00Z") });
+  const requests = await host(page, { dailyScenario: true });
+  for (const widget of [false, true]) {
+    for (const style of ["candle", "combined"]) {
+      await page.goto(widget ? "/?view=widget" : "/?view=hub");
+      if (widget) {
+        await page.waitForFunction(() =>
+          Boolean((window as any).pulseHost?.implementation),
+        );
+        await page.evaluate(
+          async (data) =>
+            await (window as any).pulseHost.implementation.load({
+              customSettings: { data },
+            }),
+          JSON.stringify({
+            ...defaults,
+            teamId: "team",
+            iterationId: "sprint",
+            chartStyle: style,
+          }),
+        );
+      } else await page.locator('[name="chartStyle"]').selectOption(style);
+      const card = page.locator(".burndown-card").first();
+      await expect(card.locator(".actual-line")).toHaveCount(1);
+      await expect(card.locator(".capacity-line")).toHaveCount(1);
+      await expect(card.locator(".ideal-line")).toHaveCount(1);
+      await expect(
+        card.locator(style === "candle" ? ".candle-body" : ".movement-bar"),
+      ).not.toHaveCount(0);
+      const assessment = card.locator(
+        widget ? ".daily-strip" : ".daily-assessment",
+      );
+      const days = assessment.locator(widget ? ".daily-cell" : ".daily-column");
+      await expect(days).toHaveCount(14);
+      await expect(days.nth(0)).toHaveAttribute("data-status", "met");
+      await expect(days.nth(1)).toHaveAttribute("data-status", "short");
+      await expect(days.nth(1)).toHaveAttribute("aria-label", /80.0%/);
+      await expect(days.nth(2)).toHaveAttribute("aria-label", /-33.3%/);
+      await expect(days.nth(5)).toHaveAttribute("data-status", "off");
+      await expect(days.nth(9)).toHaveAttribute("data-status", "partial");
+      await expect(days.nth(10)).toHaveAttribute("data-status", "future");
+      if (widget) await expect(days.nth(10)).toBeDisabled();
+      else
+        await expect(assessment.locator('[data-target="100"]')).toHaveCount(1);
+      const count = requests.length;
+      await days.nth(1).press("Enter");
+      await expect(page.locator(".intraday-dialog")).toBeVisible();
+      await expect(page.locator(".intraday-dialog h2")).toContainText(
+        "2026-12-08",
+      );
+      await page.keyboard.press("Escape");
+      if (widget) {
+        await expect(days.nth(1)).toBeFocused();
+        expect((await card.boundingBox())!.height).toBeLessThanOrEqual(160);
+        await card.locator(".expand-chart").click();
+        await expect(
+          page.locator('.chart-dialog .daily-assessment [data-target="100"]'),
+        ).toHaveCount(1);
+        await expect(
+          page.locator(
+            style === "candle"
+              ? ".chart-dialog .candle-body"
+              : ".chart-dialog .movement-bar",
+          ),
+        ).not.toHaveCount(0);
+        await page.keyboard.press("Escape");
+      }
+      expect(requests).toHaveLength(count);
+      await page.screenshot({
+        path: `artifacts/daily-${widget ? "widget" : "hub"}-${style}.png`,
+        fullPage: true,
+      });
+    }
+  }
+});
+
 test("a three-member two-week widget avoids unrelated histories and duplicate host loads", async ({
   page,
 }) => {
@@ -317,6 +444,8 @@ test("host configuration saves automatic time zones and the widget reloads with 
   ).toBe(false);
   await page.locator('[name="teamId"]').selectOption("team");
   await page.locator('[name="iterationId"]').selectOption("sprint");
+  await expect(page.locator('[name="idealCapacityPercent"]')).toHaveValue("80");
+  await page.locator('[name="idealCapacityPercent"]').selectOption("50");
   await expect(page.getByRole("status")).toHaveText(
     "Save to apply these settings to the widget.",
   );
@@ -333,6 +462,7 @@ test("host configuration saves automatic time zones and the widget reloads with 
     teamId: "team",
     iterationId: "sprint",
     timeZone: "America/New_York",
+    idealCapacityPercent: 50,
   });
   const notification = await page.evaluate(() =>
     (window as any).pulseHost.notifications.at(-1),
@@ -403,6 +533,86 @@ test("host configuration saves automatic time zones and the widget reloads with 
         r.method === "GET" || (r.method === "POST" && r.path.endsWith("/wiql")),
     ),
   ).toBe(true);
+});
+
+test("hub and widget switch their header snapshot only after a Completed Work increase", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-16T12:00:00Z") });
+  let stage = 0;
+  await host(page, { completedStage: () => stage });
+  for (const view of ["hub", "widget"]) {
+    stage = 0;
+    await page.clock.setFixedTime(new Date("2026-12-16T12:00:00Z"));
+    await page.goto(`/?view=${view}`);
+    if (view === "widget") {
+      await page.waitForFunction(() =>
+        Boolean((window as any).pulseHost?.implementation),
+      );
+      await page.evaluate(
+        async (data) =>
+          await (window as any).pulseHost.implementation.load({
+            customSettings: { data },
+          }),
+        JSON.stringify({ ...defaults, teamId: "team", iterationId: "sprint" }),
+      );
+    }
+    const value = page.locator(".chart-value").first();
+    const label = value.locator(".comparison-basis");
+    const ratio = value.locator(".capacity-ratio");
+    await expect(label).toHaveText("Previous day");
+    await expect(value).toContainText("10.0 h");
+    await expect(ratio).toHaveText("55.6%");
+    for (stage = 1; stage <= 3; stage++) {
+      await page.getByRole("button", { name: "Refresh", exact: true }).click();
+      await expect(label).toHaveText(stage === 1 ? "Previous day" : "Today");
+      await expect(value).toContainText(
+        stage === 1 ? "10.0 h" : stage === 2 ? "7.0 h" : "8.0 h",
+      );
+      await expect(ratio).toHaveText(
+        stage === 1 ? "55.6%" : stage === 2 ? "58.3%" : "66.7%",
+      );
+      await expect(ratio).toHaveAttribute(
+        "title",
+        stage === 1 ? /2026-12-15/ : /2026-12-16/,
+      );
+    }
+    stage = 3;
+    if (view === "widget")
+      await page.screenshot({
+        path: "artifacts/widget-completed-today.png",
+        fullPage: true,
+      });
+    await page.clock.setFixedTime(new Date("2026-12-17T12:00:00Z"));
+    await page.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(label).toHaveText("Previous day");
+    await expect(ratio).toHaveText("66.7%");
+  }
+});
+
+test("ideal-line settings persist without changing the capacity percentage or fetching new data", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-16T00:00:00Z") });
+  const requests = await host(page);
+  await page.goto("/?view=hub");
+  const ratio = page.locator(".capacity-ratio").first();
+  await expect(ratio).toHaveText("55.6%");
+  await expect(ratio).toHaveAttribute("title", /remaining capacity.*18.0 h/);
+  const before = await page.locator(".ideal-line").first().getAttribute("d");
+  const count = requests.length;
+  await page.locator(".display-options summary").click();
+  await expect(page.locator('[name="idealCapacityPercent"]')).toHaveValue("80");
+  await page.locator('[name="idealCapacityPercent"]').selectOption("50");
+  await expect(page.locator(".legend-ideal")).toContainText("50% of capacity");
+  await expect(ratio).toHaveText("55.6%");
+  expect(await page.locator(".ideal-line").first().getAttribute("d")).not.toBe(
+    before,
+  );
+  expect(requests).toHaveLength(count);
+  await page.reload();
+  await expect(ratio).toHaveText("55.6%");
+  await expect(page.locator('[name="idealCapacityPercent"]')).toHaveValue("50");
 });
 
 test("Boards hub opens the current team's full report with inline controls", async ({
@@ -483,7 +693,7 @@ test("hub uses the capacity roster, zeroes blank effort and remembers member che
     "Remaining: 0.0 h",
   );
   await expect(page.locator(".chart-detail").first()).toContainText(
-    "Ideal: 12.0 h",
+    "Ideal: 9.6 h",
   );
   const filter = page.locator("details.member-filter");
   await filter.locator("summary").click();

@@ -116,6 +116,50 @@ Prepared on 2026-12-08. Each widget member now has the name on the upper left an
 - `npm run check`: 120 tests passed; type checking/build passed. `npm run test:e2e`: 13 tests passed.
 - Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.8.vsix`; 20 packaged files verified. SHA-256: `919ab4d682e31887580eca2796627d4b683ccc5faeb990ab66ba75b2a24a40ea`. No upload or publication performed.
 
+## 0.1.9 candidate — Member cards and ideal comparison
+
+- Widget members have rounded borders and 8px gaps; stable scrollbar space and 4px end padding preserve chart width when overflow changes. The 96–160px member height range remains. Daily and hourly closing lines share a 1.8px stroke.
+- Main and widget headers show the same remaining/previous-day-ideal percentage, without an Ideal label. Tooltips explain the date, denominator and formula. The reference follows the report's local `asOf` day, updating on reload after midnight; it does not change against a stale balance. Zero denominators show a dash.
+- `npm run check`: 123 tests passed; type checking/build passed. `npm run test:e2e`: 14 tests passed. Coverage includes local midnight, time zones, first day, weekends, zero/missing values, matching header ratios, stable widths with/without overflow, and daily/hourly stroke consistency.
+- Synthetic screenshots reviewed: `artifacts/widget-name-above-all.png`, `artifacts/widget-name-above-aki.png`, `artifacts/widget-scroll-gutter.png`, `artifacts/hub-report.png`. Real-host confirmation remains pending.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.9.vsix`; 20 packaged files verified. SHA-256: `5efc27981e214853b787d93b7c6cc87096fbdba0d61d5e92dfda3fcc4161c06d`. No upload or publication performed.
+
+## 0.1.10 candidate — Separate remaining capacity and ideal target
+
+- Headers compare current remaining work against full remaining capacity as of the previous local day. The ideal line is independent and defaults to 80% of remaining capacity, configurable from 0 to 100 in hub display options and widget configuration. Old settings use 80; hub preferences preserve the selected target per team.
+- `npm run check`: 125 tests passed; type checking/build passed. `npm run test:e2e`: 16 tests passed. Tests verify midnight/weekend/zero-capacity behavior, 0/50/80/100 targets, unchanged capacity ratios when the ideal target changes, setting persistence, widget save/reload, and no additional API calls for a target change.
+- Local synthetic browser checks only; real Azure DevOps acceptance remains pending.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.10.vsix`; 20 packaged files verified. SHA-256: `c5e8b2a62ac5aba6ac242b30edef4022835d810947ba1d1ba6544e818061f493`. No upload or publication performed.
+
+## 0.1.11 candidate — Completed Work selects the reporting day
+
+- Headers now use the previous day's balance and capacity until that member records a positive Completed Work update today. They then use current balance and today's end-of-day capacity, displaying Previous day/Today labels. Corrections do not revert the day's selection; the next local day resets it. Creation, transfers and scope changes do not trigger a switch. Incomplete Completed history shows an unavailable basis.
+- `npm run check`: 130 tests passed; type checking/build passed. `npm run test:e2e`: 17 tests passed. Coverage includes member isolation, remaining-only updates, zero-net corrections, initial values, transfers/scope exits, time zones/cutoffs, unknown history and hub/widget refresh behavior.
+- Synthetic screenshots reviewed: `artifacts/widget-name-above-all.png`, `artifacts/widget-completed-today.png`. Real-host acceptance remains pending.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.11.vsix`; 20 packaged files verified. SHA-256: `3c129a42cdc44a2a9e67c94a8c2fcdb50826634824e5d675faf8855e9e12c448`. No upload or publication performed.
+
+## 0.1.12 candidate — Full remaining capacity and day-off bands
+
+- Added a separate green dashed remaining-capacity series alongside the existing percentage-based ideal line. The shared y axis includes full capacity, including when the ideal target is zero. Member-specific non-working weekdays, team days off and member leave are shaded grey, including known future days off; zero/missing activities alone do not imply a day off.
+- `npm run check`: 132 tests passed; type checking/build passed. `npm run test:e2e`: 18 tests passed. Coverage includes custom working weekdays, inclusive leave, full-capacity scale bounds, member-specific bands, and the main/widget/expanded charts in both styles.
+- Lower daily-comparison charts remain a visual proposal, not part of this release. Their daily target is 100% of that day's capacity, independent of the upper ideal-line percentage.
+- Synthetic screenshots reviewed: `artifacts/widget-name-above-all.png`. Real-host acceptance remains pending.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.12.vsix`; 20 packaged files verified. SHA-256: `49e1797f0bc4347707240387b4d59dc80df121c7fc657fa742ebf5c83f379ad7`. No upload or publication performed.
+
+## 0.1.13 candidate — Independent daily capacity assessment
+
+- Main and expanded member charts now append a net-reduction/capacity plot with a 100% target frame, shared positive/negative percentage axis and daily differences. Widget cards append a 14px status strip, retaining their 160px maximum and using a 112px minimum. Existing candles, closing lines, movement bars, capacity/ideal lines and hourly details remain available in both styles.
+- Daily assessments exclude scope/assignee movements and initial creation, net increases against reductions, do not carry surpluses across days and ignore the upper ideal-line percentage. Today is always in progress; off/zero-capacity, unknown and future days remain distinct. Keyboard/click opens existing hourly details and the widget detail button also includes the full daily plot.
+- `npm run check`: 138 tests passed; type checking/build passed. `npm run test:e2e`: 19 tests passed. Coverage includes a 200% day followed by an 80% shortfall, negative reduction, scope exclusion, missing history, time zones, both original chart styles, compact/full/expanded displays, focus return and no additional API calls.
+- Synthetic screenshots reviewed: `artifacts/daily-hub-candle.png`, `artifacts/daily-hub-combined.png`, `artifacts/daily-widget-candle.png`, and `artifacts/widget-name-above-all.png`. Real-host acceptance remains pending.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.13.vsix`; 20 packaged files verified. SHA-256: `222b62df23aa15cb0e4bc7eff5149e437ef992b5d83b1976b091fd1d9436bc1e`. No upload or publication performed.
+
+## 0.1.14 candidate — Monochrome navigation icon
+
+- The Boards hub contribution now supplies separate transparent light/dark navigation PNGs: a compact single-color burndown outline rendered at 32px for 16px display. Synthetic light/dark preview reviewed at `artifacts/hub-icon-preview.png`; actual Azure DevOps navigation/theme acceptance remains pending.
+- `npm run check`: 138 tests passed; type checking/build passed. The package includes both theme assets. Native host menu rendering cannot be established by the iframe browser tests.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.14.vsix`; 22 packaged files verified. SHA-256: `e44df334a6d8d850b654b983e72c9e0263b79081440387c139c0638236424930`. No upload or publication performed.
+
 The exact commands are maintained in [development](development.md). Package checksums and browser failure artifacts are written under ignored `artifacts/`.
 
 ## Not established by local checks

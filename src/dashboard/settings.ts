@@ -13,6 +13,7 @@ export interface Settings {
   source: "azure" | "demo";
   followCurrent: boolean;
   unit: "h" | "d" | "units";
+  idealCapacityPercent: number;
 }
 
 export const defaults: Settings = {
@@ -27,6 +28,7 @@ export const defaults: Settings = {
   source: "azure",
   followCurrent: false,
   unit: "h",
+  idealCapacityPercent: 80,
 };
 export const demoSettings: Settings = {
   ...defaults,
@@ -53,7 +55,11 @@ export function parseSettings(raw: string): Settings {
       !["auto", "ja", "en"].includes(value.language)) ||
     (value.followCurrent !== undefined &&
       typeof value.followCurrent !== "boolean") ||
-    (value.unit !== undefined && !["h", "d", "units"].includes(value.unit))
+    (value.unit !== undefined && !["h", "d", "units"].includes(value.unit)) ||
+    (value.idealCapacityPercent !== undefined &&
+      (!Number.isInteger(value.idealCapacityPercent) ||
+        value.idealCapacityPercent < 0 ||
+        value.idealCapacityPercent > 100))
   ) {
     throw new Error(t("設定形式が不正です。設定画面で保存し直してください。"));
   }

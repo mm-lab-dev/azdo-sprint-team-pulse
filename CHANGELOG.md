@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.1.14 — Release candidate
+
+- Use a theme-aware monochrome burndown icon in the Boards navigation menu.
+
+## 0.1.13 — Release candidate
+
+- Add daily capacity comparison charts and compact widget status strips while preserving candlestick and movement-bar views.
+
+## 0.1.12 — Release candidate
+
+- Add a green remaining-capacity line and member-specific grey day-off bands to burndown charts.
+
+## 0.1.11 — Release candidate
+
+- Switch each member's balance and capacity reference from the previous day to today after their first Completed Work increase.
+
+## 0.1.10 — Release candidate
+
+- Compare remaining work with remaining capacity and make the ideal line configurable, defaulting to 80% of capacity.
+
+## 0.1.9 — Release candidate
+
+- Refresh widget member cards, reserve scrollbar space, slim chart lines and show remaining work relative to the previous day's ideal as a percentage.
+
 ## 0.1.8 — Release candidate
 
 - Speed up loading by limiting history retrieval to Sprint-related Tasks and sharing overlapping requests.

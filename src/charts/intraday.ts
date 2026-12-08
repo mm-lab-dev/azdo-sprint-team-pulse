@@ -25,7 +25,7 @@ function svg(
 export function openIntraday(
   chart: MemberBurndown,
   point: BurndownPoint,
-  trigger: SVGElement,
+  trigger: SVGElement | HTMLElement,
   unit: string,
 ) {
   const series = buildIntraday(chart, point);

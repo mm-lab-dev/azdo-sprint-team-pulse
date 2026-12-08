@@ -199,6 +199,46 @@ const english: Record<string, string> = {
   "内訳・追加／移管等: {pair}": "Scope changes: {pair}",
   "理想線なし：{reason}": "No ideal line: {reason}",
   "理想 {value}": "Ideal {value}",
+  到達: "Met",
+  不足: "Shortfall",
+  対象外: "Not applicable",
+  未集計: "Not yet reported",
+  途中: "In progress",
+  "下段：日別判定（100%）": "Below: daily assessment (100%)",
+  "緑：到達 · 橙：不足 · 青：途中。棒＝純減／Cap、日付下＝日別差分（{unit}）。":
+    "Green: met · Orange: shortfall · Blue: in progress. Bars: net reduction/Cap; below dates: daily difference ({unit}).",
+  日別の純減とキャパシティ: "Daily net reduction and capacity",
+  "100%＝当日のキャパシティ。日別判定・繰越なし。当日は途中表示。":
+    "100% = that day's capacity. Each day stands alone; today is in progress.",
+  "{name}の日別キャパシティ判定": "{name}: daily capacity assessment",
+  "純減 {value} / Cap {capacity} {unit}":
+    "Net reduction {value} / Cap {capacity} {unit}",
+  "キャパシティ比 {value}": "Capacity ratio {value}",
+  "日別差分 {value} {unit}": "Daily difference {value} {unit}",
+  "緑破線：Remaining Capacity": "Green dashed: remaining capacity",
+  "Remaining Capacity（残りキャパシティ）": "Remaining capacity",
+  "グレー帯：Day Off": "Grey bands: day off",
+  "{day}：Day Off": "{day}: day off",
+  今日: "Today",
+  前日末: "Previous day",
+  終了時点: "Sprint end",
+  開始前: "Not started",
+  判定不可: "Unavailable",
+  "Completed Workの履歴が不完全なため、表示時点を判定できません。":
+    "The reporting basis cannot be determined because Completed Work history is incomplete.",
+  "当日のCompleted Workの増加があれば今日、なければ前日末の残作業とキャパシティを表示します。":
+    "A Completed Work increase today switches this member to today's remaining work and end-of-day capacity. Otherwise, both values are from the previous day.",
+  "基準：{day}の残作業と日末の残りキャパシティ {value} {unit}。残作業 ÷ 残りキャパシティ × 100。100%で同量です。":
+    "Reference: remaining work on {day} and end-of-day remaining capacity, {value} {unit}. Remaining work / remaining capacity × 100. 100% means equal amounts.",
+  "破線：理想線（キャパシティの{percent}%）":
+    "Dashed: ideal ({percent}% of capacity)",
+  "理想線（キャパシティ比）": "Ideal line (% of capacity)",
+  "キャパシティ比を計算できる基準値がありません。":
+    "No reference is available to calculate the capacity ratio.",
+  "残りキャパシティが0のため、比率を計算できません。":
+    "Remaining capacity is zero, so the ratio is undefined.",
+  "残りキャパシティに対する残作業：{value}":
+    "Remaining work relative to remaining capacity: {value}",
   "{name}のグラフを拡大": "Expand {name}'s chart",
   "{name}のバーンダウン詳細": "{name}'s burndown details",
   "{name}の残作業と日別増減を重ねたグラフ（{unit}）":

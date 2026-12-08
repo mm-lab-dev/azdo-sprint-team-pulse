@@ -1,5 +1,21 @@
 import { expect, it } from "vitest";
 import { defaults, parseSettings } from "../src/dashboard/settings";
+it("defaults old settings to an 80% ideal line and validates capacity percentages", () => {
+  const { idealCapacityPercent: _percent, ...legacy } = defaults;
+  expect(parseSettings(JSON.stringify(legacy)).idealCapacityPercent).toBe(80);
+  for (const value of [0, 50, 80, 100])
+    expect(
+      parseSettings(
+        JSON.stringify({ ...defaults, idealCapacityPercent: value }),
+      ).idealCapacityPercent,
+    ).toBe(value);
+  for (const value of [-1, 101, 80.5, "80", null])
+    expect(() =>
+      parseSettings(
+        JSON.stringify({ ...defaults, idealCapacityPercent: value }),
+      ),
+    ).toThrow();
+});
 
 it("round trips versioned settings and applies defaults to a new widget", () => {
   expect(parseSettings("")).toEqual(defaults);

@@ -20,6 +20,7 @@ export function combinedScale(
       return [
         point.remaining,
         point.ideal,
+        point.remainingCapacity,
         ...(style === "candle"
           ? [candle?.high ?? null, candle?.low ?? null, candle?.open ?? null]
           : [

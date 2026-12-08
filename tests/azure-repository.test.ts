@@ -241,7 +241,11 @@ describe("read-only report retrieval", () => {
       ...data,
       timeZone: settings.timeZone,
     }).find((chart) => chart.memberId === "planned")!;
-    expect(planned.points[0]).toMatchObject({ remaining: 0, ideal: 45 });
+    expect(planned.points[0]).toMatchObject({
+      remaining: 0,
+      remainingCapacity: 45,
+      ideal: 36,
+    });
   });
   it("replays a Task moved in, out and back from complete API revisions without counting the moves as work", async () => {
     const { repo } = fixture({
@@ -285,12 +289,14 @@ describe("read-only report retrieval", () => {
     const chart = buildBurndowns({ ...data, timeZone: settings.timeZone })[0]!;
     expect(chart.points[0]).toMatchObject({
       remaining: 0,
-      ideal: 54,
+      remainingCapacity: 54,
+      ideal: 43.2,
       status: "known",
     });
     expect(chart.points[1]).toMatchObject({
       remaining: 3,
-      ideal: 48,
+      remainingCapacity: 48,
+      ideal: 38.4,
       status: "known",
     });
     expect(chart.points[1]!.progress).toMatchObject({

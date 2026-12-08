@@ -11,6 +11,8 @@ import { dailyCandle, type GraphStyle } from "../domain/candle";
 import { responsivePlot } from "./responsive-plot";
 import { openIntraday } from "./intraday";
 import { changeNames as names } from "./change-labels";
+import { capacityComparison } from "../domain/capacity-comparison";
+import { dailyAssessmentView, dailyRange } from "./daily-assessment";
 
 const NS = "http://www.w3.org/2000/svg";
 function svg<K extends keyof SVGElementTagNameMap>(
@@ -171,6 +173,25 @@ function drawPlot(
         `${style === "candle" ? t("残作業") : t("残作業・当日増減")} (${unit})`,
       ),
     );
+  for (const [index, point] of chart.points.entries()) {
+    if (!point.dayOff || point.baseline) continue;
+    const from =
+      index === 0 ? left : (x(chart.points[index - 1]!) + x(point)) / 2;
+    const to =
+      index === chart.points.length - 1
+        ? right
+        : (x(point) + x(chart.points[index + 1]!)) / 2;
+    const region = svg("rect", {
+      x: from,
+      y: top,
+      width: to - from,
+      height: bottom - top,
+      class: "day-off-region",
+      "data-day-off": point.day,
+    });
+    region.append(svg("title", {}, t("{day}：Day Off", { day: point.day })));
+    drawing.append(region);
+  }
   for (const value of scale.ticks) {
     drawing.append(
       svg("line", {
@@ -219,7 +240,7 @@ function drawPlot(
       );
     }
   }
-  const path = (key: "ideal" | "remaining") => {
+  const path = (key: "ideal" | "remaining" | "remainingCapacity") => {
     let connected = false;
     return chart.points
       .map((point) => {
@@ -235,6 +256,12 @@ function drawPlot(
       .join(" ");
   };
   drawing.append(
+    svg("path", {
+      d: path("remainingCapacity"),
+      class: "capacity-line",
+      "data-series": "capacity",
+      "aria-label": t("Remaining Capacity（残りキャパシティ）"),
+    }),
     svg("path", {
       d: path("ideal"),
       class: "ideal-line",
@@ -375,7 +402,10 @@ function drawPlot(
     const zero = y(0);
     const layer = svg("g", { class: "movement-layer", "data-zero-y": zero });
     // Bars share the line's axes and sit behind it, including in the widget.
-    drawing.insertBefore(layer, drawing.querySelector('[data-series="ideal"]'));
+    drawing.insertBefore(
+      layer,
+      drawing.querySelector('[data-series="capacity"]'),
+    );
     layer.append(
       svg("line", {
         x1: left,
@@ -517,12 +547,19 @@ export function renderBurndowns(
   section.setAttribute("aria-label", t("メンバー別バーンダウン"));
   const legend = element("p", "chart-legend");
   legend.append(
+    element("span", "legend-capacity", t("緑破線：Remaining Capacity")),
     element(
       "span",
       "legend-actual",
       style === "candle" ? t("青線：最終残量") : t("実線：残作業"),
     ),
-    element("span", "legend-ideal", t("破線：理想線")),
+    element(
+      "span",
+      "legend-ideal",
+      t("破線：理想線（キャパシティの{percent}%）", {
+        percent: charts[0]?.idealCapacityPercent ?? 80,
+      }),
+    ),
     element(
       "span",
       "legend-added",
@@ -534,6 +571,7 @@ export function renderBurndowns(
       style === "candle" ? t("青緑：残量減少") : t("青緑の棒：−減少"),
     ),
   );
+  legend.append(element("span", "legend-day-off", t("グレー帯：Day Off")));
   section.append(legend);
   if (!compact) {
     const help = element("details", "chart-help");
@@ -569,6 +607,7 @@ export function renderBurndowns(
       String(Math.max(1, charts.length)),
     );
   const scale = combinedScale(charts, style);
+  const assessmentRange = dailyRange(charts);
   for (const chart of charts) {
     const card = element("article", "burndown-card");
     const header = element("div", "chart-header");
@@ -607,6 +646,7 @@ export function renderBurndowns(
               ),
         ),
         plot(chart, scale, unit, false, style),
+        dailyAssessmentView(chart, unit, false, assessmentRange),
       );
       if (chart.idealUnavailable)
         dialog.append(
@@ -625,29 +665,74 @@ export function renderBurndowns(
     });
     header.append(heading, expand);
     card.append(header, plot(chart, scale, unit, compact, style));
-    if (compact) {
-      const latest = [...chart.points]
-        .reverse()
-        .find((point) => point.status !== "future");
+    card.append(dailyAssessmentView(chart, unit, compact, assessmentRange));
+    {
+      const comparison = capacityComparison(chart);
       const value = element(
         "div",
-        "compact-value",
-        `${formatNumber(latest?.remaining ?? null)} ${unit}`,
+        compact ? "chart-value compact-value" : "chart-value",
+        `${formatNumber(comparison.remaining)} ${unit}`,
       );
-      value.title = latest ? describe(latest, unit) : t("実績なし");
-      value.append(
-        element(
-          "small",
-          "",
-          chart.idealUnavailable
-            ? t("理想線なし")
-            : t("理想 {value}", { value: formatNumber(latest?.ideal ?? null) }),
-        ),
+      value.title = comparison.point
+        ? describe(comparison.point, unit)
+        : t("実績なし");
+      const ratio = element(
+        "small",
+        "capacity-ratio",
+        comparison.percent === null
+          ? "—"
+          : `${formatNumber(comparison.percent)}%`,
       );
+      const basis =
+        comparison.referenceDay && comparison.capacity !== null
+          ? t(
+              "基準：{day}の残作業と日末の残りキャパシティ {value} {unit}。残作業 ÷ 残りキャパシティ × 100。100%で同量です。",
+              {
+                day: comparison.referenceDay,
+                value: formatNumber(comparison.capacity),
+                unit,
+              },
+            )
+          : t("キャパシティ比を計算できる基準値がありません。");
+      ratio.title =
+        comparison.capacity === 0
+          ? t("残りキャパシティが0のため、比率を計算できません。") +
+            "\n" +
+            basis
+          : basis;
+      ratio.setAttribute(
+        "aria-label",
+        t("残りキャパシティに対する残作業：{value}", {
+          value: ratio.textContent ?? "—",
+        }) +
+          " " +
+          ratio.title,
+      );
+      value.title += "\n" + ratio.title;
+      const label =
+        comparison.basis === "today"
+          ? t("今日")
+          : comparison.basis === "previous"
+            ? t("前日末")
+            : comparison.basis === "period-end"
+              ? t("終了時点")
+              : comparison.basis === "before-start"
+                ? t("開始前")
+                : t("判定不可");
+      const basisLabel = element("span", "comparison-basis", label);
+      basisLabel.dataset.basis = comparison.basis;
+      basisLabel.title =
+        comparison.basis === "unavailable"
+          ? t("Completed Workの履歴が不完全なため、表示時点を判定できません。")
+          : t(
+              "当日のCompleted Workの増加があれば今日、なければ前日末の残作業とキャパシティを表示します。",
+            );
+      value.append(ratio, basisLabel);
       if (chart.idealUnavailable)
         value.title += `\n${t("理想線なし：{reason}", { reason: t(chart.idealUnavailable) })}`;
       header.insertBefore(value, expand);
-    } else if (chart.idealUnavailable)
+    }
+    if (!compact && chart.idealUnavailable)
       card.append(
         element(
           "p",
@@ -663,7 +748,7 @@ export function renderBurndowns(
       element(
         "p",
         "compact-axis",
-        `${charts[0]!.points[1]?.day.slice(5).replace("-", "/")} – ${charts[0]!.points.at(-1)!.day.slice(5).replace("-", "/")} · ${t("共通目盛 {min}–{max} {unit}", { min: scale.min, max: scale.max, unit })} · ${style === "candle" ? t("ヒゲ＝日中最大・最小") : t("淡色・点線＝追加・移管等")}`,
+        `${charts[0]!.points[1]?.day.slice(5).replace("-", "/")} – ${charts[0]!.points.at(-1)!.day.slice(5).replace("-", "/")} · ${t("共通目盛 {min}–{max} {unit}", { min: scale.min, max: scale.max, unit })} · ${style === "candle" ? t("ヒゲ＝日中最大・最小") : t("淡色・点線＝追加・移管等")} · ${t("下段：日別判定（100%）")}`,
       ),
     );
   return section;

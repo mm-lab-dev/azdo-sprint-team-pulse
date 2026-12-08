@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   capacityFor,
+  dayOffFor,
   reductionRatio,
   type TeamCalendar,
   type MemberCapacity,
@@ -22,6 +23,35 @@ const calendar: TeamCalendar = {
 const member: MemberCapacity = { activities: [4, 2], daysOff: [] };
 
 describe("capacity", () => {
+  it("marks calendar/member leave separately from zero or missing capacity", () => {
+    expect(dayOffFor("2026-12-12", calendar, member)).toBe(true);
+    expect(
+      dayOffFor("2026-12-12", { ...calendar, workingWeekdays: [6] }, member),
+    ).toBe(false);
+    expect(
+      dayOffFor("2026-12-07", calendar, { ...member, activities: [0] }),
+    ).toBe(false);
+    expect(dayOffFor("2026-12-07", calendar)).toBe(false);
+    expect(
+      dayOffFor(
+        "2026-12-07",
+        { ...calendar, daysOff: [{ start: "2026-12-07", end: "2026-12-07" }] },
+        member,
+      ),
+    ).toBe(true);
+    expect(
+      dayOffFor("2026-12-08", calendar, {
+        ...member,
+        daysOff: [{ start: "2026-12-07", end: "2026-12-08" }],
+      }),
+    ).toBe(true);
+    expect(
+      dayOffFor("2026-12-09", calendar, {
+        ...member,
+        daysOff: [{ start: "2026-12-07", end: "2026-12-08" }],
+      }),
+    ).toBe(false);
+  });
   it("sums activities without rounding the source values", () => {
     expect(capacityFor("2026-12-07", calendar, member)).toBe(6);
     expect(

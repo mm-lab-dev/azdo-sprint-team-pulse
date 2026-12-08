@@ -36,12 +36,12 @@ function isOff(day: string, ranges: readonly DaysOff[]): boolean {
   });
 }
 
-/** A missing profile is unknown, not a zero-capacity member. */
-export function capacityFor(
+/** Calendar/member leave, independent of numeric capacity or missing activities. */
+export function dayOffFor(
   day: string,
   calendar: TeamCalendar,
   member?: MemberCapacity,
-): number | null {
+): boolean {
   validateDay(day);
   if (
     calendar.workingWeekdays.some(
@@ -51,13 +51,21 @@ export function capacityFor(
     throw new Error("Invalid working weekday");
   }
   const weekday = new Date(`${day}T00:00:00Z`).getUTCDay() || 7;
-  if (
+  return (
     !calendar.workingWeekdays.includes(weekday) ||
-    isOff(day, calendar.daysOff)
-  )
-    return 0;
+    isOff(day, calendar.daysOff) ||
+    (member !== undefined && isOff(day, member.daysOff))
+  );
+}
+
+/** A missing profile is unknown, not a zero-capacity member. */
+export function capacityFor(
+  day: string,
+  calendar: TeamCalendar,
+  member?: MemberCapacity,
+): number | null {
+  if (dayOffFor(day, calendar, member)) return 0;
   if (!member) return null;
-  if (isOff(day, member.daysOff)) return 0;
   if (!member.activities.length) return null;
   if (member.activities.some((value) => !Number.isFinite(value) || value < 0)) {
     throw new Error("Invalid daily capacity");

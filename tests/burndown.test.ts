@@ -9,6 +9,8 @@ import type { Revision } from "../src/domain/progress";
 
 // Keep the original five-day hand-calculated cases independent of demo length.
 const input: BurndownInput = {
+  // Preserve the original full-capacity hand calculations; defaults/80% are tested separately.
+  idealCapacityPercent: 100,
   revisions,
   days: ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11"],
   members,

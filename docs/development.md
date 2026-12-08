@@ -27,6 +27,8 @@ Host routes follow the SDK user's `globalization.timeZoneId`, overriding legacy 
 
 ## Checks and assets
 
+`npm run assets:navigation` regenerates the transparent 32px (2×) monochrome navigation PNGs and `artifacts/hub-icon-preview.png` without a demo server. The hub manifest selects dark ink for light themes and light ink for dark themes. The colorful listing/widget-catalog icon is a separate asset.
+
 ```powershell
 $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $PWD '.cache/playwright'
 npx playwright install chromium

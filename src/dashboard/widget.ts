@@ -36,6 +36,7 @@ export function renderWidget(
       settings.memberId === id,
   );
   const charts = buildBurndowns({
+    idealCapacityPercent: settings.idealCapacityPercent,
     revisions,
     days,
     members,

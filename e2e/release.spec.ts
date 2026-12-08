@@ -70,6 +70,97 @@ test("dashboard plots grow with the tile and retain the compact header", async (
   expect(await page.locator(".widget").innerText()).not.toContain("差引");
 });
 
+test("widget gutters stay stable across overflow and ratio badges match the main report", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 640, height: 280 });
+  await page.goto("/?demo=widget&lang=en&member=aki");
+  const content = page.locator(".widget-content");
+  await expect(content).toHaveCSS("scrollbar-gutter", "stable");
+  const card = page.locator(".burndown-card").first();
+  await expect(card).toHaveCSS("border-radius", "10px");
+  const width = (await card.boundingBox())!.width;
+  expect(
+    await content.evaluate((node) => node.scrollHeight > node.clientHeight),
+  ).toBe(false);
+  await page.goto("/?demo=widget&lang=en");
+  await expect(page.locator(".burndown-card")).toHaveCount(4);
+  expect(
+    await content.evaluate((node) => node.scrollHeight > node.clientHeight),
+  ).toBe(true);
+  expect((await card.boundingBox())!.width).toBeCloseTo(width, 0);
+  const ratios = await page.locator(".capacity-ratio").allTextContents();
+  expect(ratios.every((text) => /^\d+\.\d%$/.test(text))).toBe(true);
+  await expect(page.locator(".capacity-ratio").first()).toHaveAttribute(
+    "title",
+    /remaining work on 2026-12-16/,
+  );
+  await page.screenshot({
+    path: "artifacts/widget-scroll-gutter.png",
+    fullPage: true,
+  });
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  await page.goto("/?lang=en");
+  await expect(page.locator(".burndown-card")).toHaveCount(4);
+  expect(await page.locator(".capacity-ratio").allTextContents()).toEqual(
+    ratios,
+  );
+  const daily = page.locator(".actual-line").first();
+  await expect(daily).toHaveCSS("stroke-width", "1.8px");
+  await page.locator('.burndown-card [data-day="2026-12-14"]').first().click();
+  await expect(page.locator(".intraday-dialog .actual-line")).toHaveCSS(
+    "stroke-width",
+    "1.8px",
+  );
+});
+
+test("main, widget and expanded charts include full green capacity and member-specific day-off bands", async ({
+  page,
+}) => {
+  for (const widget of [false, true]) {
+    for (const style of ["candle", "combined"]) {
+      await page.goto(
+        widget ? `/?demo=widget&chartStyle=${style}&lang=en` : "/?lang=en",
+      );
+      if (!widget)
+        await page.locator('[name="chartStyle"]').selectOption(style);
+      const cards = page.locator(".burndown-grid > .burndown-card");
+      await expect(cards).toHaveCount(4);
+      await expect(page.locator(".capacity-line")).toHaveCount(4);
+      const first = cards.first();
+      await expect(first.locator(".capacity-line")).toHaveCSS(
+        "stroke",
+        "rgb(33, 134, 90)",
+      );
+      const paths = await first.evaluate((node) => ({
+        capacity: node.querySelector(".capacity-line")!.getAttribute("d")!,
+        ideal: node.querySelector(".ideal-line")!.getAttribute("d")!,
+      }));
+      const firstY = (path: string) =>
+        Number(/^M[^,]+,([^ L]+)/.exec(path)![1]);
+      expect(firstY(paths.capacity)).toBeLessThan(firstY(paths.ideal));
+      expect(firstY(paths.capacity)).toBeGreaterThanOrEqual(0);
+      await expect(first.locator(".burndown-plot .day-off-region")).toHaveCount(
+        4,
+      );
+      await expect(first.locator('[data-day-off="2026-12-20"]')).toHaveCount(1);
+      await expect(first.locator('[data-day-off="2026-12-08"]')).toHaveCount(0);
+      await expect(
+        cards.nth(1).locator('[data-day-off="2026-12-08"]'),
+      ).toHaveCount(1);
+      await expect(
+        cards.nth(2).locator('[data-day-off="2026-12-08"]'),
+      ).toHaveCount(0);
+      await first.locator(".expand-chart").click();
+      await expect(page.locator(".chart-dialog .capacity-line")).toHaveCount(1);
+      await expect(
+        page.locator(".chart-dialog .burndown-plot .day-off-region"),
+      ).toHaveCount(4);
+      await page.keyboard.press("Escape");
+    }
+  }
+});
+
 test("widget member names, balances and details sit above a full-width plot for one or several members", async ({
   page,
 }) => {

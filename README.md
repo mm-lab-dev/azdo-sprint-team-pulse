@@ -21,10 +21,12 @@ Open **Boards → Sprint Team Pulse** for full charts and daily tables. The tool
 ## Read the charts
 
 - **Body:** previous close to today's close. Orange means an increase; teal means a decrease.
-- **Wicks:** intraday high/low. **Blue line:** closing workload. **Dashed line:** remaining planned capacity (total Sprint capacity minus cumulative daily capacity), independent of the starting workload.
+- **Wicks:** intraday high/low. **Blue line:** closing workload. **Green dashed line:** full remaining capacity. **Grey dashed line:** the ideal load guideline, defaulting to 80% of remaining capacity and adjustable in display options/widget configuration. Grey bands mark each member's days off.
 - Details separate work updates from Task additions, iteration moves, transfers and other scope changes. Blank effort fields count as zero; unreadable history fails the report.
 
 In tables, **Work change** is net daily Remaining Work updates, **Capacity ratio** is −work change / Cap × 100, and **Completed change** is the daily Completed Work delta. Recorded reductions are not measured working hours or individual productivity.
+
+The daily comparison below the main charts judges each day against **100% of that day's capacity**, independently of the ideal-line setting or previous days. It shows net reduction, capacity and the daily difference. The widget keeps its existing chart and adds a thin status strip: green = met, orange = shortfall, blue = today/in progress, grey = not applicable; future days are blank. Hover for values, select a day for hourly details, or open the member's details for the full comparison.
 
 ## Settings and requirements
 

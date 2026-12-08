@@ -30,6 +30,31 @@ import { memberFilter } from "./features/member-filter";
 import { HubPreferences, initialSprint } from "./features/hub-preferences";
 
 const app = document.querySelector<HTMLElement>("#app")!;
+document.addEventListener("click", (event) => {
+  // Selection redraws the menu before this listener runs. The original event
+  // path still identifies clicks inside the removed menu.
+  const insideMenu = event
+    .composedPath()
+    .some(
+      (target) =>
+        target instanceof Element && target.matches("details.member-filter"),
+    );
+  if (insideMenu) return;
+  const menu = app.querySelector<HTMLDetailsElement>(
+    "details.member-filter[open]",
+  );
+  if (menu) menu.open = false;
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  const menu = app.querySelector<HTMLDetailsElement>(
+    "details.member-filter[open]",
+  );
+  if (!menu) return;
+  const restoreFocus = menu.contains(document.activeElement);
+  menu.open = false;
+  if (restoreFocus) menu.querySelector("summary")?.focus();
+});
 const params = new URLSearchParams(location.search);
 let settings: Settings = {
   ...demoSettings,
@@ -56,6 +81,7 @@ function saveFilters() {
     chartStyle: settings.chartStyle,
     timeZone: settings.timeZone,
     unit: settings.unit,
+    idealCapacityPercent: settings.idealCapacityPercent,
   });
 }
 function select(
@@ -253,7 +279,17 @@ function render() {
   zoneContext.textContent = t("タイムゾーン: {zone}", {
     zone: settings.timeZone,
   });
-  options.append(optionsTitle, unitOption, zoneContext);
+  const idealOption = select(
+    "理想線（キャパシティ比）",
+    Array.from({ length: 101 }, (_, n): [string, string] => [
+      String(n),
+      `${n}%`,
+    ]),
+    String(settings.idealCapacityPercent),
+    (value) => patch({ idealCapacityPercent: Number(value) }),
+    "idealCapacityPercent",
+  );
+  options.append(optionsTitle, unitOption, idealOption, zoneContext);
   filterbar.append(options);
   if (!live && data.demo) {
     const preview = document.createElement("a");
@@ -308,6 +344,7 @@ function render() {
     app.append(renderDailyTable(visibleData, settings));
   else {
     const charts = buildBurndowns({
+      idealCapacityPercent: settings.idealCapacityPercent,
       ...visibleData,
       timeZone: settings.timeZone,
     });
