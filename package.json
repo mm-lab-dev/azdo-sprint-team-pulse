@@ -1,6 +1,6 @@
 {
   "name": "azdo-sprint-team-pulse",
-  "version": "0.1.7",
+  "version": "0.1.8",
   "private": true,
   "type": "module",
   "description": "Read-only Azure DevOps Sprint burndowns with daily and hourly workload changes.",

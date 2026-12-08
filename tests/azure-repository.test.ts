@@ -39,6 +39,12 @@ it("matches Area children at path boundaries and escapes WIQL literals", () => {
   ).toBe(false);
   expect(candidateQuery("P'Q", sprint)).toContain("'P''Q'");
   expect(candidateQuery("P", sprint)).toContain("OR [System.ChangedDate]");
+  expect(candidateQuery("P", sprint)).toContain(
+    "AND EVER [System.IterationPath] = 'Project\\Sprint'",
+  );
+  expect(candidateQuery("P", sprint)).toContain(
+    "AND EVER [System.WorkItemType] = 'Task'",
+  );
 });
 it("treats blank effort in full revisions as zero and excludes moved/removed Tasks", () => {
   const names = new Map<string, string>();

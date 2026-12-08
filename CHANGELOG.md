@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.8 — Release candidate
+
+- Speed up loading by limiting history retrieval to Sprint-related Tasks and sharing overlapping requests.
+
 ## 0.1.7 — Release candidate
 
 - Show remaining work and ideal values on one line in widget headers.

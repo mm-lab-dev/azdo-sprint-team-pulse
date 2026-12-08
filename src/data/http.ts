@@ -6,6 +6,9 @@ export class ApiError extends Error {
 
 /** Only GET and read-only WIQL POST are permitted. No tokens are persisted. */
 export class ReadOnlyHttp {
+  // Share only requests that are still running. Refreshes always read Azure
+  // again; failures and business data are never retained as a completed cache.
+  private pending = new Map<string, Promise<unknown>>();
   constructor(
     private base: string,
     private token: () => Promise<string>,
@@ -24,6 +27,18 @@ export class ReadOnlyHttp {
       (body !== undefined && !/\/_apis\/wit\/wiql(?:\?|$)/i.test(path))
     )
       throw new Error("Unsupported read-only operation");
+    const key = JSON.stringify([path, body]);
+    const existing = this.pending.get(key);
+    if (existing) return existing as Promise<T>;
+    const pending = this.fetchRequest<T>(path, body);
+    this.pending.set(key, pending);
+    try {
+      return await pending;
+    } finally {
+      this.pending.delete(key);
+    }
+  }
+  private async fetchRequest<T>(path: string, body?: unknown): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 20_000);

@@ -1,5 +1,54 @@
 import { expect, it, vi } from "vitest";
 import { ReadOnlyHttp } from "../src/data/http";
+it("shares concurrent reads, keeps distinct queries separate and fetches fresh data afterwards", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const fetcher = vi.fn(async () => {
+    await gate;
+    return Response.json({ value: [] });
+  });
+  const http = new ReadOnlyHttp(
+    "https://example.test",
+    async () => "",
+    fetcher,
+  );
+  const reads = [http.request("/items"), http.request("/items")];
+  const query = { query: "SELECT [System.Id] FROM WorkItems" };
+  const queries = [
+    http.request("/_apis/wit/wiql", query),
+    http.request("/_apis/wit/wiql", { ...query }),
+    http.request("/_apis/wit/wiql", {
+      query: query.query + " WHERE [System.Id] = 1",
+    }),
+  ];
+  await Promise.resolve();
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  release();
+  await Promise.all([...reads, ...queries]);
+  await http.request("/items");
+  expect(fetcher).toHaveBeenCalledTimes(4);
+});
+it("discards failed in-flight requests so a later refresh can retry", async () => {
+  const fetcher = vi
+    .fn()
+    .mockResolvedValueOnce(new Response("", { status: 403 }))
+    .mockResolvedValueOnce(Response.json({ ok: true }));
+  const http = new ReadOnlyHttp(
+    "https://example.test",
+    async () => "",
+    fetcher,
+  );
+  const failed = await Promise.allSettled([
+    http.request("/items"),
+    http.request("/items"),
+  ]);
+  expect(failed.every((value) => value.status === "rejected")).toBe(true);
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(await http.request("/items")).toEqual({ ok: true });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
 it("sends GET and read-only WIQL POST with ephemeral bearer authentication", async () => {
   const fetcher = vi.fn(async () => Response.json({ value: [] }));
   const http = new ReadOnlyHttp(

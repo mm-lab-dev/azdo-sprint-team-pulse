@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { defaults } from "../src/dashboard/settings";
 
 // Exercises the SDK-facing callbacks and real repository/transport against synthetic responses.
 // This is a contract simulation, not Azure DevOps installation acceptance.
@@ -11,8 +12,43 @@ async function host(
     sprintFinish?: string;
     hostTimeZone?: string;
     memberName?: string;
+    performanceScenario?: boolean;
   } = {},
 ) {
+  // 12 Sprint Tasks across 3 people, plus 311 unrelated updated items.
+  // Item 12 leaves both the Sprint and Task type during the period.
+  const histories = Array.from({ length: 323 }, (_, index) => {
+    const related = index < 12;
+    const fields = {
+      "System.ChangedDate": "2026-12-06T01:00:00Z",
+      "System.WorkItemType": related ? "Task" : "Bug",
+      "System.IterationPath": related ? "Project\\Sprint" : "Project\\Other",
+      "System.AreaPath": "Project",
+      "System.AssignedTo": {
+        id: ["a", "b", "c"][index % 3],
+        displayName: "Sample",
+      },
+      "Microsoft.VSTS.Scheduling.RemainingWork": 10,
+      "Microsoft.VSTS.Scheduling.CompletedWork": 0,
+    };
+    return [
+      { id: index + 1, rev: 1, fields },
+      {
+        id: index + 1,
+        rev: 2,
+        fields: {
+          ...fields,
+          "System.ChangedDate": "2026-12-07T01:00:00Z",
+          ...(index === 11
+            ? {
+                "System.IterationPath": "Project\\Other",
+                "System.WorkItemType": "Bug",
+              }
+            : {}),
+        },
+      },
+    ];
+  });
   await page.route("**/azure-devops-extension-sdk.js*", (route) =>
     route.fulfill({
       contentType: "application/javascript",
@@ -92,6 +128,13 @@ async function host(
             activities: [{ capacityPerDay: 6 }],
             daysOff: [],
           },
+          ...(options.performanceScenario
+            ? ["b", "c"].map((id) => ({
+                teamMember: { id, displayName: `Member ${id}` },
+                activities: [{ capacityPerDay: 6 }],
+                daysOff: [],
+              }))
+            : []),
           ...(options.extraCapacity
             ? [
                 {
@@ -125,28 +168,58 @@ async function host(
         });
         return;
       }
-      json = { workItems: [{ id: 1 }] };
+      json = {
+        workItems: options.performanceScenario
+          ? histories
+              .filter((history) => {
+                // Apply the historical predicates to actual snapshots, including moved-out work.
+                const everSprint = /EVER \[System.IterationPath\]/.test(
+                  body.query,
+                );
+                const everTask = /EVER \[System.WorkItemType\]/.test(
+                  body.query,
+                );
+                return (
+                  (!everSprint ||
+                    history.some(
+                      (r) =>
+                        r.fields["System.IterationPath"] === "Project\\Sprint",
+                    )) &&
+                  (!everTask ||
+                    history.some(
+                      (r) => r.fields["System.WorkItemType"] === "Task",
+                    ))
+                );
+              })
+              .map((history) => ({ id: history[0]!.id }))
+          : [{ id: 1 }],
+      };
     } else if (path.endsWith("/revisions"))
       json = {
-        value: [
-          {
-            id: 1,
-            rev: 1,
-            fields: {
-              "System.ChangedDate": "2026-12-06T01:00:00Z",
-              "System.WorkItemType": "Task",
-              "System.IterationPath": "Project\\Sprint",
-              "System.AreaPath": "Project",
-              "System.AssignedTo": { id: "a", displayName: "Sample Member" },
-              "Microsoft.VSTS.Scheduling.RemainingWork": options.blankWork
-                ? null
-                : 10,
-              "Microsoft.VSTS.Scheduling.CompletedWork": options.blankWork
-                ? null
-                : 0,
-            },
-          },
-        ],
+        value: options.performanceScenario
+          ? histories[Number(path.split("/").at(-2)) - 1]
+          : [
+              {
+                id: 1,
+                rev: 1,
+                fields: {
+                  "System.ChangedDate": "2026-12-06T01:00:00Z",
+                  "System.WorkItemType": "Task",
+                  "System.IterationPath": "Project\\Sprint",
+                  "System.AreaPath": "Project",
+                  "System.AssignedTo": {
+                    id: "a",
+                    displayName: "Sample Member",
+                  },
+                  "Microsoft.VSTS.Scheduling.RemainingWork": options.blankWork
+                    ? null
+                    : 10,
+                  "Microsoft.VSTS.Scheduling.CompletedWork": options.blankWork
+                    ? null
+                    : 0,
+                },
+              },
+            ],
       };
     else throw new Error("Unexpected mocked API path: " + path);
     await route.fulfill({
@@ -156,6 +229,48 @@ async function host(
   });
   return requests;
 }
+test("a three-member two-week widget avoids unrelated histories and duplicate host loads", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-16T12:00:00Z") });
+  const requests = await host(page, { performanceScenario: true });
+  await page.goto("/?view=widget");
+  await page.waitForFunction(() =>
+    Boolean((window as any).pulseHost?.implementation),
+  );
+  const data = JSON.stringify({
+    ...defaults,
+    teamId: "team",
+    iterationId: "sprint",
+  });
+  await page.evaluate(async (data) => {
+    const widget = { customSettings: { data } };
+    const implementation = (window as any).pulseHost.implementation;
+    await Promise.all([
+      implementation.load(widget),
+      implementation.reload(widget),
+      implementation.load(widget),
+    ]);
+  }, data);
+  await expect(page.locator(".burndown-card")).toHaveCount(3);
+  await expect(page.locator(".compact-value").nth(0)).toContainText("40.0 h");
+  await expect(page.locator(".compact-value").nth(1)).toContainText("40.0 h");
+  await expect(page.locator(".compact-value").nth(2)).toContainText("30.0 h");
+  // 7 metadata/query calls + 12 histories; the previous broad query fetched 323 histories (330 total).
+  expect(requests).toHaveLength(19);
+  const histories = requests.filter((r) => r.path.endsWith("/revisions"));
+  expect(histories).toHaveLength(12);
+  expect(histories.some((r) => r.path.includes("/workitems/12/"))).toBe(true);
+  expect(histories.some((r) => r.path.includes("/workitems/13/"))).toBe(false);
+  // Explicit refresh still fetches fresh values; only overlapping loads are shared.
+  await page.evaluate(async (data) => {
+    await (window as any).pulseHost.implementation.reload({
+      customSettings: { data },
+    });
+  }, data);
+  expect(requests).toHaveLength(38);
+  await expect(page.locator(".burndown-card")).toHaveCount(3);
+});
 test("host configuration saves automatic time zones and the widget reloads with a capped plot and refresh icon", async ({
   page,
 }) => {

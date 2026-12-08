@@ -63,7 +63,20 @@ export async function connect(configuration: boolean, root: HTMLElement) {
   let panel: ConfigurationPanel | undefined;
   let resize: ResizeObserver | undefined;
   let request = 0;
-  const widgetLoad = async (widget: WidgetSettings) => {
+  let activeLoad:
+    { key: string; promise: ReturnType<typeof performLoad> } | undefined;
+  const widgetLoad = (widget: WidgetSettings) => {
+    const key = widget.customSettings?.data ?? "";
+    if (activeLoad?.key === key) return activeLoad.promise;
+    const promise = performLoad(widget);
+    const active = { key, promise };
+    activeLoad = active;
+    void promise.finally(() => {
+      if (activeLoad === active) activeLoad = undefined;
+    });
+    return promise;
+  };
+  const performLoad = async (widget: WidgetSettings) => {
     const generation = ++request;
     try {
       const saved = parseSettings(widget.customSettings?.data ?? "");

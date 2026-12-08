@@ -109,6 +109,13 @@ Prepared on 2026-12-08. Each widget member now has the name on the upper left an
 - `npm run check`: 118 tests passed; build passed. `npm run test:e2e`: 12 tests passed. README/widget assets regenerated.
 - Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.7.vsix`; 20 files verified. SHA-256: `ed7342866aae36467743c35cb0f22894040b7fb3f3c4ca6746e5b2ff11d3a3fc`. Real-host confirmation pending.
 
+## 0.1.8 candidate — Reduce report requests
+
+- WIQL now requires historical Sprint membership and Task type, preserving moved-out/type-changed work while excluding unrelated project updates. Overlapping widget load/reload callbacks and identical HTTP reads share the running request; completed and failed requests are not cached.
+- Synthetic browser scenario: 3 capacity members, 14 days, 12 Sprint Tasks (one moved out and converted to Bug), 311 unrelated updated Bugs. API calls decrease from 330 with the previous query plan (7 metadata/query + 323 histories) to 19 (7 + 12). Simultaneous load/reload/load still uses 19; a later reload fetches 19 new requests. Member balances remain 40/40/30. Counts exclude SDK messages, assets and CORS preflights; real-host latency has not been measured.
+- `npm run check`: 120 tests passed; type checking/build passed. `npm run test:e2e`: 13 tests passed.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.8.vsix`; 20 packaged files verified. SHA-256: `919ab4d682e31887580eca2796627d4b683ccc5faeb990ab66ba75b2a24a40ea`. No upload or publication performed.
+
 The exact commands are maintained in [development](development.md). Package checksums and browser failure artifacts are written under ignored `artifacts/`.
 
 ## Not established by local checks

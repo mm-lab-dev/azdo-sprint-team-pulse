@@ -43,11 +43,12 @@ export function inArea(path: string, areas: readonly Area[]): boolean {
   );
 }
 export function candidateQuery(project: string, sprint: Iteration): string {
-  // Global project changes deliberately include items moved out of the selected Area/Sprint/type.
+  // EVER preserves items moved out of this Sprint/type without scanning every
+  // recently changed item in the project. Do not filter by current Area/assignee.
   const since = new Date(
     Date.parse(`${sprint.start}T00:00:00Z`) - 36 * 3_600_000,
   ).toISOString();
-  return `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = ${literal(project)} AND (([System.WorkItemType] = 'Task' AND [System.IterationPath] = ${literal(sprint.path)}) OR [System.ChangedDate] >= ${literal(since)}) ORDER BY [System.Id]`;
+  return `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = ${literal(project)} AND EVER [System.WorkItemType] = 'Task' AND EVER [System.IterationPath] = ${literal(sprint.path)} AND ([System.IterationPath] = ${literal(sprint.path)} OR [System.ChangedDate] >= ${literal(since)}) ORDER BY [System.Id]`;
 }
 export function mapRevision(
   raw: RawRevision,
