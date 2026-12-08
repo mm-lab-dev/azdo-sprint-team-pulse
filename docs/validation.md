@@ -194,3 +194,10 @@ Real Azure DevOps installation, actual API responses/permissions, SDK configurat
 - Release checks: 138 unit tests, type checking, production build, and formatting pass. The latest application E2E run passed all 24 tests. English overview, hourly, dashboard, configuration, and catalog-preview images are regenerated; overview/dashboard are visually reviewed.
 - Archive: artifacts/mm-lab.azdo-sprint-team-pulse-0.1.17.vsix; 22 packaged files verified byte-for-byte against the allowlist. Version, publisher, extension ID, read-only scopes, contribution URIs, exclusions, and SHA-256 are checked. SHA-256: 91450a3d195ed2cb695d70f07b222397967442d795592dc3fde3f0b7334c8574.
 - Real-host acceptance, Marketplace upload/publication, and committing these changes remain pending.
+
+## 0.1.18 candidate — Member card spacing
+
+- Use fixed available grid columns so two selected member cards remain adjacent instead of leaving expanded gaps beside width-capped cards. The regression reproduced a 117px gap before the fix and now verifies 18px spacing at viewport widths of 390, 760, 1400, 1920, and 2100px, including narrow-screen wrapping and overflow checks.
+- Release checks: 138 unit tests, type checking, production build, and all 25 application E2E tests pass. English listing screenshots are regenerated; overview and dashboard are visually reviewed. Widget samples retain varied daily assessments.
+- Real Azure DevOps acceptance, Marketplace upload/publication, and commit remain pending.
+- Archive: artifacts/mm-lab.azdo-sprint-team-pulse-0.1.18.vsix; 22 packaged files verified against the source allowlist. Version, publisher, extension ID, read-only scopes, and independent archive hash are checked. SHA-256: 11f93f6c278770e209f6e9505c042611ad2df5c3319bf85f03f56002f474b248.

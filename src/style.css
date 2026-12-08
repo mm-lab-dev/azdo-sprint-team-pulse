@@ -295,7 +295,8 @@ thead .date-cell {
 }
 .burndown-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  /* Keep empty columns when filtering; expanded tracks leave gaps beside capped cards. */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
   gap: 18px;
 }
 .burndown-card {

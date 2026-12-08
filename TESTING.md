@@ -1,8 +1,8 @@
 # Testing
 
-## Current candidate: 0.1.17
+## Current candidate: 0.1.18
 
-- 138 unit tests, type checking, and production build pass. The latest application E2E run passed all 24 tests, including bilingual field-aligned labels, signed changes, inline update breakdowns, filter dismissal, host themes, dialogs, and responsive charts/widgets.
+- 138 unit tests, type checking, and production build pass. The latest application E2E run passed all 25 tests, including bilingual field-aligned labels, signed changes, inline update breakdowns, filter dismissal, host themes, dialogs, and responsive charts/widgets. Two-member layouts retain an 18px card gap at viewport widths from 390 to 2100px.
 - README screenshots and widget catalog preview use English synthetic data views and reflect current terminology.
 - VSIX inventory, identity, asset hashes, and SHA-256 are recorded in artifacts/release-inspection.json. Real Azure DevOps acceptance and publication remain pending.
 

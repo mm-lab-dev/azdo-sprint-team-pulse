@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.18 — Release candidate
+
+- Keep member cards evenly spaced when only two members are selected, with responsive wrapping on narrow screens.
+- Refresh English listing screenshots, including widget samples with varied daily capacity assessments.
+
 ## 0.1.17 — Release candidate
 
 - Align metric labels and explanations with Azure DevOps Remaining Work, Completed Work, and Capacity across the main report, dialogs, widget, configuration, and bilingual documentation. Distinguish balances, decreases, and signed changes without changing calculations.
