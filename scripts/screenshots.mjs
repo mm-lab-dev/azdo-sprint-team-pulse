@@ -19,6 +19,7 @@ try {
   const page = await browser.newPage({
     viewport: { width: 1440, height: 1100 },
     deviceScaleFactor: 1,
+    colorScheme: "light",
   });
   await page.goto(`${base}/?lang=en`);
   await page.locator(".burndown-card").last().waitFor();
@@ -36,7 +37,7 @@ try {
     .locator(".intraday-dialog")
     .screenshot({ path: resolve("resources/readme/hourly.png") });
   await page.setViewportSize({ width: 960, height: 640 });
-  await page.goto(`${base}/?demo=widget&lang=ja`);
+  await page.goto(`${base}/?demo=widget&lang=en`);
   await page.waitForTimeout(200);
   await page.screenshot({ path: resolve("resources/readme/dashboard.png") });
   await page.setViewportSize({ width: 640, height: 480 });

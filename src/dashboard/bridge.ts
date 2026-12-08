@@ -26,13 +26,16 @@ import { ConfigurationPanel, resolveSprint } from "./configuration";
 import { renderWidget } from "./widget";
 import type { PreferenceScope } from "../features/hub-preferences";
 import { hostTimeZone } from "../features/host-settings";
+import { applyHostTheme, watchHostTheme } from "../features/host-theme";
 
 export let preferenceScope: PreferenceScope;
 export let automaticTimeZone: string;
 
 export async function initializeHost() {
+  watchHostTheme();
   await SDK.init({ loaded: false, applyTheme: true });
   await SDK.ready();
+  applyHostTheme();
   setLanguage("auto", SDK.getPageContext()?.globalization?.culture);
   automaticTimeZone = hostTimeZone(
     SDK.getPageContext()?.globalization?.timeZoneId,

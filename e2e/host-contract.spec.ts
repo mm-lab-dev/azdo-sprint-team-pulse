@@ -15,6 +15,7 @@ async function host(
     performanceScenario?: boolean;
     completedStage?: () => number;
     dailyScenario?: boolean;
+    hostTheme?: "light" | "dark";
   } = {},
 ) {
   // 12 Sprint Tasks across 3 people, plus 311 unrelated updated items.
@@ -56,7 +57,16 @@ async function host(
       contentType: "application/javascript",
       body: `
       window.pulseHost={registrations:{},notifications:[]};
-      export const init=async()=>{}, ready=async()=>{}, notifyLoadSucceeded=async()=>{}, resize=()=>{};
+      window.pulseHost.applyTheme=(theme)=>{
+        let style=document.getElementById('synthetic-sdk-theme');
+        if(!style){style=document.createElement('style');style.id='synthetic-sdk-theme';document.head.append(style);}
+        // Deliberately omit component-background-color: Pulse must provide a themed fallback.
+        style.textContent=theme==='dark'
+          ? ':root{--background-color:#161b22;--text-primary-color:#e6edf3;--text-secondary-color:#a4b1c5;}'
+          : ':root{--background-color:#f5f7fb;--text-primary-color:#172b4d;--text-secondary-color:#65738a;}';
+        window.dispatchEvent(new CustomEvent('themeApplied'));
+      };
+      export const init=async()=>{const theme=${JSON.stringify(options.hostTheme ?? null)};if(theme)window.pulseHost.applyTheme(theme);}, ready=async()=>{}, notifyLoadSucceeded=async()=>{}, resize=()=>{};
       export const getPageContext=()=>({globalization:{culture:'en-US',timeZoneId:${JSON.stringify(options.hostTimeZone ?? "Tokyo Standard Time")}}});
       export const getTeamContext=()=>({id:'team',name:'Synthetic Team'});
       export const getHost=()=>({id:'synthetic-host'}), getUser=()=>({id:'synthetic-user'});
@@ -266,6 +276,7 @@ async function host(
             ...baseline.fields,
             "System.ChangedDate": `2026-12-${day}T01:00:00Z`,
             "Microsoft.VSTS.Scheduling.RemainingWork": remaining,
+            "Microsoft.VSTS.Scheduling.CompletedWork": 7,
           },
         });
       }
@@ -277,6 +288,297 @@ async function host(
   });
   return requests;
 }
+test("member reports combine charts and compact tables with translated visual legends and hover details", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-16T12:00:00Z") });
+  const requests = await host(page, { dailyScenario: true });
+  await page.goto("/?view=hub");
+  const card = page.locator(".burndown-card").first();
+  await expect(card.locator(".member-daily-table")).toHaveCount(1);
+  await expect(page.locator('[name="display"], .chart-detail')).toHaveCount(0);
+  const table = card.locator(".member-daily-table");
+  expect(await table.locator("thead th").allTextContents()).toEqual([
+    "Date",
+    "Remaining Work decrease",
+    "Capacity ratio",
+    "Completed Work change",
+  ]);
+  await expect(table.locator("tbody tr")).toHaveCount(14);
+  expect(
+    await table.locator('tr[data-day="2026-12-07"] td').allTextContents(),
+  ).toEqual(["12.0 Updates ＋0.0 ／ −12.0", "200.0%", "7.0"]);
+  const reduction = table.locator('tr[data-day="2026-12-07"] td').first();
+  await expect(reduction).toHaveCSS("white-space", "nowrap");
+  await expect(reduction.locator(".cell-movement")).toHaveCSS(
+    "display",
+    "inline",
+  );
+  await expect(
+    table.locator('tr[data-day="2026-12-09"] .work-reduction-value'),
+  ).toHaveText("-2.0");
+  await expect(
+    table.locator('tr[data-day="2026-12-09"] .cell-movement'),
+  ).toHaveText("Updates ＋2.0 ／ −0.0");
+  await expect(
+    table.locator('tr[data-day="2026-12-17"] .work-reduction-value'),
+  ).toHaveText("—");
+  await expect(
+    table.locator('tr[data-day="2026-12-17"] .cell-movement'),
+  ).toHaveCount(0);
+  await expect(
+    table.locator('tr[data-day="2026-12-07"] td').nth(1),
+  ).toHaveAttribute("title", /Daily Capacity: 6.0 h/);
+  expect(await card.evaluate((node) => node.lastElementChild?.className)).toBe(
+    "member-table-scroll",
+  );
+  await expect(page.locator(".legend-item svg")).toHaveCount(6);
+  await expect(card.locator(".ideal-line")).toHaveCSS(
+    "stroke-dasharray",
+    "none",
+  );
+  await expect(page.locator(".legend-ideal .legend-stroke")).toHaveCSS(
+    "stroke-dasharray",
+    "none",
+  );
+  await expect(card.locator(".capacity-line")).not.toHaveCSS(
+    "stroke-dasharray",
+    "none",
+  );
+  const count = requests.length;
+  const point = card.locator('.chart-point[data-day="2026-12-07"]');
+  await point.hover();
+  await expect(page.getByRole("tooltip")).toContainText(
+    "Remaining Work: 18.0 h",
+  );
+  const tip = (await page.getByRole("tooltip").boundingBox())!;
+  expect(tip.x).toBeGreaterThanOrEqual(0);
+  expect(tip.x + tip.width).toBeLessThanOrEqual(1400);
+  await point.focus();
+  await point.press("Escape");
+  await expect(page.getByRole("tooltip")).toHaveCount(0);
+  await page.locator('[name="chartStyle"]').selectOption("combined");
+  await expect(page.locator(".legend-scope .legend-scope-bar")).toHaveCount(1);
+  await expect(card.locator(".movement-bar")).not.toHaveCount(0);
+  const movement = card.locator('.movement-point[data-day="2026-12-07"]');
+  await movement.focus();
+  await expect(page.getByRole("tooltip")).toContainText(
+    "Remaining Work: 18.0 h",
+  );
+  await movement.press("Enter");
+  await expect(page.locator(".intraday-dialog")).toBeVisible();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.locator('.header-actions [name="language"]').selectOption("ja");
+  await expect(page.locator(".legend-capacity")).toHaveText("残りキャパシティ");
+  await expect(page.locator(".legend-day-off")).toHaveText("非稼働日");
+  expect(await page.locator(".chart-legend").innerText()).not.toMatch(
+    /破線|実線|Remaining Capacity/i,
+  );
+  await expect(table.locator("thead th").nth(3)).toHaveText("完了作業の増減");
+  await expect(table.locator("thead th").nth(1)).toHaveText("残作業の減少量");
+  await expect(table.locator("thead th").nth(1)).toHaveAttribute(
+    "title",
+    /増えた日はマイナス/,
+  );
+  await expect(
+    table.locator('tr[data-day="2026-12-07"] .cell-movement'),
+  ).toHaveText("更新 ＋0.0 ／ −12.0");
+  await card.screenshot({ path: "artifacts/daily-values-inline-ja.png" });
+  await page.screenshot({
+    path: "artifacts/member-report-ja.png",
+    fullPage: true,
+  });
+  await page.evaluate(() => (window as any).pulseHost.applyTheme("dark"));
+  await page.screenshot({
+    path: "artifacts/member-report-dark.png",
+    fullPage: true,
+  });
+  expect(requests).toHaveLength(count);
+});
+
+test("widget detail dialogs keep their member name and X close button fixed while scrolling", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-16T12:00:00Z") });
+  await page.setViewportSize({ width: 640, height: 480 });
+  await host(page, { dailyScenario: true });
+  await page.goto("/?view=widget");
+  await page.waitForFunction(() =>
+    Boolean((window as any).pulseHost?.implementation),
+  );
+  await page.evaluate(
+    async (data) =>
+      await (window as any).pulseHost.implementation.load({
+        customSettings: { data },
+      }),
+    JSON.stringify({ ...defaults, teamId: "team", iterationId: "sprint" }),
+  );
+  await page.locator(".expand-chart").click();
+  const dialog = page.locator(".member-chart-dialog");
+  await expect(dialog.locator(".chart-detail")).toHaveCount(0);
+  const header = dialog.locator(".chart-dialog-header");
+  const close = header.getByRole("button", { name: "Close", exact: true });
+  await expect(close).toHaveText("×");
+  await expect(header.locator("h2")).toHaveText("Sample Member");
+  const before = (await header.boundingBox())!;
+  await dialog.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+  });
+  await expect
+    .poll(() => dialog.evaluate((node) => node.scrollTop))
+    .toBeGreaterThan(0);
+  expect(Math.abs((await header.boundingBox())!.y - before.y)).toBeLessThan(1);
+  expect(
+    (await header.boundingBox())!.y - (await dialog.boundingBox())!.y,
+  ).toBeLessThan(2);
+  await expect(close).toBeVisible();
+  await page.screenshot({
+    path: "artifacts/widget-details-fixed-header.png",
+    fullPage: true,
+  });
+  await close.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".expand-chart")).toBeFocused();
+});
+
+test("host themes override OS preference and update hub, widget, configuration and dialogs without requests", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2026-12-16T12:00:00Z") });
+  const requests = await host(page, { hostTheme: "dark", dailyScenario: true });
+  for (const view of ["hub", "widget", "widget-config"]) {
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(`/?view=${view}`);
+    if (view !== "hub") {
+      await page.waitForFunction(() =>
+        Boolean((window as any).pulseHost?.implementation),
+      );
+      await page.evaluate(
+        async (data) => {
+          await (window as any).pulseHost.implementation.load(
+            { customSettings: { data } },
+            { notify: async () => {} },
+          );
+        },
+        JSON.stringify({ ...defaults, teamId: "team", iterationId: "sprint" }),
+      );
+    }
+    if (view === "widget-config")
+      await expect(page.getByRole("status")).toContainText("Save to apply");
+    else await expect(page.locator(".burndown-card")).toHaveCount(1);
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-host-theme",
+      "dark",
+    );
+    await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+    const surface = page
+      .locator(
+        view === "hub"
+          ? ".control-panel"
+          : view === "widget"
+            ? ".burndown-card"
+            : ".configuration select",
+      )
+      .first();
+    await expect(surface).toHaveCSS("background-color", "rgb(32, 41, 56)");
+    await expect(page.locator("body")).toHaveCSS("color", "rgb(230, 237, 243)");
+    if (view !== "widget-config") {
+      await expect(page.locator(".actual-line").first()).toHaveCSS(
+        "stroke",
+        "rgb(132, 186, 255)",
+      );
+      await expect(page.locator(".capacity-line").first()).toHaveCSS(
+        "stroke",
+        "rgb(114, 207, 156)",
+      );
+    }
+    await page.screenshot({
+      path: `artifacts/theme-${view}-dark.png`,
+      fullPage: true,
+    });
+    if (view !== "widget-config") {
+      await page.locator(".expand-chart").first().click();
+      await expect(page.locator(".chart-dialog")).toHaveCSS(
+        "background-color",
+        "rgb(32, 41, 56)",
+      );
+      // Explicit SDK surface colors take precedence over the local fallback palette.
+      await page.evaluate(() =>
+        document.documentElement.style.setProperty(
+          "--component-background-color",
+          "#2d3744",
+        ),
+      );
+      await expect(page.locator(".chart-dialog")).toHaveCSS(
+        "background-color",
+        "rgb(45, 55, 68)",
+      );
+      await page.evaluate(() =>
+        document.documentElement.style.removeProperty(
+          "--component-background-color",
+        ),
+      );
+    }
+    const count = requests.length;
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.evaluate(() => (window as any).pulseHost.applyTheme("light"));
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-host-theme",
+      "light",
+    );
+    await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
+    await expect(surface).toHaveCSS("background-color", "rgb(255, 255, 255)");
+    if (view !== "widget-config") {
+      await expect(page.locator(".chart-dialog")).toHaveCSS(
+        "background-color",
+        "rgb(255, 255, 255)",
+      );
+      await expect(page.locator(".actual-line").first()).toHaveCSS(
+        "stroke",
+        "rgb(36, 99, 190)",
+      );
+      await page.keyboard.press("Escape");
+    }
+    expect(requests).toHaveLength(count);
+    await page.screenshot({
+      path: `artifacts/theme-${view}-light.png`,
+      fullPage: true,
+    });
+    await page.evaluate(() => (window as any).pulseHost.applyTheme("dark"));
+    await expect(surface).toHaveCSS("background-color", "rgb(32, 41, 56)");
+    if (view === "hub") {
+      await expect(page.locator('[name="display"]')).toHaveCount(0);
+      await expect(page.locator("table")).toHaveCSS(
+        "background-color",
+        "rgb(32, 41, 56)",
+      );
+      await expect(page.locator("thead th").last()).toHaveCSS(
+        "background-color",
+        "rgb(40, 51, 69)",
+      );
+      await page.locator(".member-filter summary").click();
+      await expect(page.locator(".member-filter fieldset")).toHaveCSS(
+        "background-color",
+        "rgb(32, 41, 56)",
+      );
+      await page.screenshot({
+        path: "artifacts/theme-table-filter-dark.png",
+        fullPage: true,
+      });
+      await page.evaluate(() => (window as any).pulseHost.applyTheme("light"));
+      await expect(page.locator("table")).toHaveCSS(
+        "background-color",
+        "rgb(255, 255, 255)",
+      );
+      await expect(page.locator(".member-filter fieldset")).toHaveCSS(
+        "background-color",
+        "rgb(255, 255, 255)",
+      );
+    }
+    expect(requests).toHaveLength(count);
+  }
+});
+
 test("daily charts and widget strips preserve candles and movement bars, use a 100% target and open details", async ({
   page,
 }) => {
@@ -598,13 +900,13 @@ test("ideal-line settings persist without changing the capacity percentage or fe
   await page.goto("/?view=hub");
   const ratio = page.locator(".capacity-ratio").first();
   await expect(ratio).toHaveText("55.6%");
-  await expect(ratio).toHaveAttribute("title", /remaining capacity.*18.0 h/);
+  await expect(ratio).toHaveAttribute("title", /remaining Capacity.*18.0 h/);
   const before = await page.locator(".ideal-line").first().getAttribute("d");
   const count = requests.length;
   await page.locator(".display-options summary").click();
   await expect(page.locator('[name="idealCapacityPercent"]')).toHaveValue("80");
   await page.locator('[name="idealCapacityPercent"]').selectOption("50");
-  await expect(page.locator(".legend-ideal")).toContainText("50% of capacity");
+  await expect(page.locator(".legend-ideal")).toContainText("50%");
   await expect(ratio).toHaveText("55.6%");
   expect(await page.locator(".ideal-line").first().getAttribute("d")).not.toBe(
     before,
@@ -636,7 +938,7 @@ test("Boards hub opens the current team's full report with inline controls", asy
   ).toHaveCount(0);
   await expect(page.locator(".notice")).toHaveCount(0);
   await page.screenshot({ path: "artifacts/hub-report.png", fullPage: true });
-  await page.locator('.toolbar [name="display"]').selectOption("table");
+  await expect(page.locator('.toolbar [name="display"]')).toHaveCount(0);
   await expect(page.locator("tbody tr")).toHaveCount(14);
   await page.locator('.header-actions [name="language"]').selectOption("ja");
   await expect(page.locator("html")).toHaveAttribute("lang", "ja");
@@ -689,11 +991,12 @@ test("hub uses the capacity roster, zeroes blank effort and remembers member che
   await page.goto("/?view=hub");
   await expect(page.locator(".burndown-card")).toHaveCount(2);
   await expect(page.locator(".missing-label")).toHaveCount(0);
-  await expect(page.locator(".chart-detail").first()).toContainText(
-    "Remaining: 0.0 h",
+  await page.locator('.chart-point[data-day="2026-12-16"]').first().focus();
+  await expect(page.getByRole("tooltip")).toContainText(
+    "Remaining Work: 0.0 h",
   );
-  await expect(page.locator(".chart-detail").first()).toContainText(
-    "Ideal: 9.6 h",
+  await expect(page.getByRole("tooltip")).toContainText(
+    "Ideal Remaining Work: 9.6 h",
   );
   const filter = page.locator("details.member-filter");
   await filter.locator("summary").click();
@@ -815,7 +1118,10 @@ test("main report follows the host time zone, keeps language in the header and r
     );
   });
   await page.goto("/?view=hub");
-  await expect(page.locator("table caption")).toContainText("America/New_York");
+  await expect(page.locator("table caption")).toHaveAttribute(
+    "title",
+    "America/New_York",
+  );
   await expect(page.locator("table caption")).toContainText("units");
   await expect(page.locator('.header-actions [name="language"]')).toBeVisible();
   await expect(
@@ -825,7 +1131,7 @@ test("main report follows the host time zone, keeps language in the header and r
   await expect(
     page.getByText("Synthetic Team · Sample Sprint", { exact: false }),
   ).toHaveCount(0);
-  await page.getByLabel("Display", { exact: true }).selectOption("chart");
+  await expect(page.getByLabel("Display", { exact: true })).toHaveCount(0);
   await expect(page.locator(".burndown-card")).toHaveCount(1);
   await expect(
     page.locator("svg text").filter({ hasText: /^Future$/ }),

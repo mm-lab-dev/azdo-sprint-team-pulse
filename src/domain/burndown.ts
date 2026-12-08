@@ -243,7 +243,7 @@ export function buildBurndowns(input: BurndownInput): MemberBurndown[] {
       0,
     );
     const idealUnavailable = capacities.some((value) => value === null)
-      ? "Capに未設定あり"
+      ? "キャパシティに未設定あり"
       : null;
     let cumulative = 0;
     const points: BurndownPoint[] = [

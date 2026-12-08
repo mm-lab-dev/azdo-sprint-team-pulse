@@ -107,16 +107,33 @@ export function renderWidget(
     const caption = table.createCaption();
     caption.textContent = `${day} · ${t("当日サマリー（{unit}）", { unit: settings.unit })}`;
     const tr = table.createTHead().insertRow();
-    for (const label of [
-      t("メンバー"),
-      "Cap",
-      t("残余"),
-      t("差分"),
-      t("消費"),
+    for (const [label, description] of [
+      [t("メンバー"), ""],
+      [
+        "Capacity",
+        t("当日の稼働可能工数。チームの稼働日・休暇・活動別設定を反映。"),
+      ],
+      [
+        t("残作業の増減"),
+        t(
+          "当日の残作業増減（増加 − 減少）。負数は残作業の減少。日末の残量ではありません。",
+        ),
+      ],
+      [
+        t("キャパシティ比"),
+        t(
+          "−残作業の増減 ÷ Capacity × 100。正数は減少、負数は増加。Capacityが0・不明なら計算しません。",
+        ),
+      ],
+      [
+        t("完了作業の増減"),
+        t("当日のCompleted Work増分。訂正による負数も保持します。"),
+      ],
     ]) {
       const th = document.createElement("th");
       th.scope = "col";
-      th.textContent = label;
+      th.textContent = label!;
+      th.title = description!;
       tr.append(th);
     }
     const body = table.createTBody();
@@ -154,7 +171,7 @@ export function renderWidget(
     const help = document.createElement("p");
     help.className = "compact-axis";
     help.textContent = t(
-      "残余＝更新の差引 · 出入＝追加・移管等（別計上） · 差分＝Cap比（%）",
+      "残作業の増減＝増加−減少 · 追加・担当変更は別計上 · 比率＝減少量÷Capacity×100",
     );
     content.append(table, help);
   }

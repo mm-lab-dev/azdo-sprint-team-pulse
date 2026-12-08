@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.1.17 — Release candidate
+
+- Align metric labels and explanations with Azure DevOps Remaining Work, Completed Work, and Capacity across the main report, dialogs, widget, configuration, and bilingual documentation. Distinguish balances, decreases, and signed changes without changing calculations.
+- Restore the update increase/decrease breakdown beside the daily work-reduction value on one line. Preserve unknown/future handling and scope-change separation.
+- Close member filters on outside clicks or Escape while preserving selections through redraws.
+
+## 0.1.16 — Release candidate
+
+- Add translated visual legends, solid ideal lines, hover details, member tables and sticky dialog headers with X close buttons.
+
+## 0.1.15 — Release candidate
+
+- Follow Azure DevOps light/dark theme changes across the hub, widgets, configuration and charts.
+
 ## 0.1.14 — Release candidate
 
 - Use a theme-aware monochrome burndown icon in the Boards navigation menu.

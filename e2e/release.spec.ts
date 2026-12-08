@@ -1,5 +1,65 @@
 import { expect, test } from "@playwright/test";
 
+test("widget table names identify Azure DevOps fields and distinguish signed work changes", async ({
+  page,
+}) => {
+  await page.goto("/?demo=widget&display=table&lang=en");
+  const table = page.locator(".widget table");
+  await expect(table.locator("thead th")).toHaveText([
+    "Member",
+    "Capacity",
+    "Remaining Work change",
+    "Capacity ratio",
+    "Completed Work change",
+  ]);
+  await expect(table.locator("thead th").nth(2)).toHaveAttribute(
+    "title",
+    /increases minus decreases/,
+  );
+  await expect(table.locator("thead th").nth(4)).toHaveAttribute(
+    "title",
+    /Completed Work/,
+  );
+  const amounts = await table.locator("tbody tr").allTextContents();
+  await page.goto("/?demo=widget&display=table&lang=ja");
+  await expect(table.locator("thead th")).toHaveText([
+    "メンバー",
+    "Capacity",
+    "残作業の増減",
+    "キャパシティ比",
+    "完了作業の増減",
+  ]);
+  await expect(table.locator("thead th").nth(2)).toHaveAttribute(
+    "title",
+    /日末の残量ではありません/,
+  );
+  expect(await table.locator("tbody tr").allTextContents()).toHaveLength(
+    amounts.length,
+  );
+});
+test("SDK-free previews follow the system theme and keep charts readable", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto("/?demo=widget&lang=en");
+  await expect(page.locator("html")).not.toHaveAttribute("data-host-theme");
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "dark");
+  await expect(page.locator(".burndown-card").first()).toHaveCSS(
+    "background-color",
+    "rgb(32, 41, 56)",
+  );
+  await expect(page.locator(".actual-line").first()).toHaveCSS(
+    "stroke",
+    "rgb(132, 186, 255)",
+  );
+  await page.emulateMedia({ colorScheme: "light" });
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
+  await expect(page.locator(".burndown-card").first()).toHaveCSS(
+    "background-color",
+    "rgb(255, 255, 255)",
+  );
+});
+
 test("configuration validates dependent fields and saves bilingual settings without a preview", async ({
   page,
 }) => {
@@ -21,9 +81,9 @@ test("configuration validates dependent fields and saves bilingual settings with
   await expect(page.locator(".save-settings")).toHaveText("保存");
   await page.locator('[name="display"]').selectOption("table");
   await page.locator(".save-settings").click();
-  await expect(page.locator(".member-header")).toHaveCount(1);
+  await expect(page.locator(".member-daily-table")).toHaveCount(1);
   await page.goto("/?lang=ja");
-  await expect(page.locator(".member-header")).toHaveCount(1);
+  await expect(page.locator(".member-daily-table")).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
@@ -44,11 +104,14 @@ test("English chart, table and hourly details have translated labels", async ({
   expect(text).toContain("hourly changes");
   expect(text).not.toMatch(/[\u3040-\u30ff\u3400-\u9fff]/);
   await page.keyboard.press("Escape");
-  await page.locator('[name="display"]').selectOption("table");
-  await expect(page.locator("tbody tr")).toHaveCount(14);
-  expect(await page.locator("table").innerText()).not.toMatch(
-    /[\u3040-\u30ff\u3400-\u9fff]/,
-  );
+  await expect(page.locator('[name="display"]')).toHaveCount(0);
+  await expect(page.locator(".member-daily-table")).toHaveCount(4);
+  await expect(
+    page.locator(".member-daily-table").first().locator("tbody tr"),
+  ).toHaveCount(14);
+  expect(
+    await page.locator(".member-daily-table").first().innerText(),
+  ).not.toMatch(/[\u3040-\u30ff\u3400-\u9fff]/);
 });
 
 test("dashboard plots grow with the tile and retain the compact header", async ({
@@ -93,7 +156,7 @@ test("widget gutters stay stable across overflow and ratio badges match the main
   expect(ratios.every((text) => /^\d+\.\d%$/.test(text))).toBe(true);
   await expect(page.locator(".capacity-ratio").first()).toHaveAttribute(
     "title",
-    /remaining work on 2026-12-16/,
+    /Remaining Work on 2026-12-16/,
   );
   await page.screenshot({
     path: "artifacts/widget-scroll-gutter.png",

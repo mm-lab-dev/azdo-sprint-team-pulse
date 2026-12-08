@@ -1,138 +1,103 @@
 import { t } from "../i18n";
-import type { PulseData } from "../data/repository";
-import type { Settings } from "../dashboard/settings";
-import { buildBurndowns } from "../domain/burndown";
-import { localDay, summarize } from "../domain/progress";
-import { capacityFor } from "../domain/capacity";
-import { dailyCell, formatNumber } from "../domain/report";
-import { appendMovementBreakdown } from "../charts/movement-cell";
+import type { MemberBurndown } from "../domain/burndown";
+import { dailyAssessments } from "../domain/daily-assessment";
+import { dailyMovement, movementPair } from "../domain/movement";
+import { formatNumber } from "../domain/report";
 
-export function renderDailyTable(
-  data: PulseData,
-  settings: Settings,
+/** Reuse the member's already-built history; no second report calculation or API call. */
+export function memberDailyTable(
+  chart: MemberBurndown,
+  unit: string,
 ): HTMLElement {
-  const { revisions, days, members, capacities, calendar, asOf } = data;
-  const charts = buildBurndowns({ ...data, timeZone: settings.timeZone });
-  const rows = summarize(revisions, days, settings.timeZone, asOf);
   const container = document.createElement("div");
-  container.className = "table-scroll";
+  container.className = "member-table-scroll";
   const table = document.createElement("table");
-  table.createCaption().textContent = t("日別進捗（{unit} / {zone}）", {
-    unit: settings.unit,
-    zone: settings.timeZone,
-  });
-  const selected = [...members].filter(
-    ([id]) => settings.memberId === "all" || settings.memberId === id,
-  );
-  const first = document.createElement("colgroup");
-  first.span = 1;
-  table.append(first);
-  for (const _member of selected) {
-    const group = document.createElement("colgroup");
-    group.span = 4;
-    table.append(group);
-  }
-  const head = table.createTHead(),
-    memberHeader = head.insertRow(),
-    metricHeader = head.insertRow();
-  const dateHeader = document.createElement("th");
-  dateHeader.rowSpan = 2;
-  dateHeader.scope = "col";
-  dateHeader.className = "date-cell";
-  dateHeader.textContent = t("日付");
-  memberHeader.append(dateHeader);
-  const labels = [
-    ["Cap", "当日の稼働可能工数。チームの稼働日・休暇・活動別設定を反映。"],
+  table.className = "member-daily-table";
+  table.createCaption().textContent = t("日別実績（{unit}）", { unit });
+  table.caption!.title = chart.timeZone;
+  table.setAttribute("aria-label", t("{name}の日別実績", { name: chart.name }));
+  const head = table.createTHead().insertRow();
+  for (const [label, help] of [
+    ["日付", "日付"],
     [
-      t("残余"),
-      "当日の残作業増減（増加 − 減少）。負数は残作業の減少。日末の残量ではありません。",
+      "残作業の減少量",
+      "Remaining Work更新の減少分から増加分を引いた値。増えた日はマイナスです。追加・担当移管等は含めません。",
     ],
     [
-      t("差分"),
-      "−残余 ÷ Cap × 100。正数は減少、負数は増加。Capが0・不明なら計算しません。",
+      "キャパシティ比",
+      "残作業の減少量 ÷ 当日のキャパシティ × 100。Capacityが0・不明なら計算しません。",
     ],
-    [t("消費"), "当日のCompleted Work増分。訂正による負数も保持します。"],
-  ];
-  for (const [id, name] of selected) {
+    [
+      "完了作業の増減",
+      "当日のCompleted Work増分。訂正による負数も保持します。",
+    ],
+  ]) {
     const th = document.createElement("th");
-    th.scope = "colgroup";
-    th.colSpan = 4;
-    th.className = "member-header group-start";
-    th.textContent = id === "unassigned" ? t("未割当") : name;
-    memberHeader.append(th);
-    for (const [index, [label, help]] of labels.entries()) {
-      const metric = document.createElement("th");
-      metric.scope = "col";
-      metric.textContent = label!;
-      metric.title = t(help!);
-      if (index === 0) metric.className = "group-start";
-      metricHeader.append(metric);
-    }
+    th.scope = "col";
+    th.textContent = t(label!);
+    th.title = t(help!);
+    head.append(th);
   }
   const body = table.createTBody();
-  for (const day of days) {
-    const tr = body.insertRow(),
-      future = day > localDay(asOf, settings.timeZone);
-    if (future) tr.className = "future";
+  for (const assessment of dailyAssessments(chart)) {
+    const { point } = assessment;
+    const future = assessment.status === "future";
+    const known = !future && point.status === "known" && point.historyAvailable;
+    const updates = known
+      ? dailyMovement(point).updates
+      : { added: null, reduced: null, net: null };
+    const net = updates.net;
+    const reduction = net === null ? null : -net;
+    const completed =
+      !known || point.progress?.incompleteCompletedDelta
+        ? null
+        : (point.progress?.completedDelta ?? 0);
+    const row = body.insertRow();
+    row.dataset.day = point.day;
+    if (future) row.classList.add("future");
+    if (point.dayOff) row.classList.add("member-day-off");
     const date = document.createElement("th");
     date.scope = "row";
-    date.className = "date-cell";
-    date.textContent = day;
-    tr.append(date);
-    for (const [id] of selected) {
-      const row = rows.find(
-        (value) => value.day === day && value.assigneeId === id,
-      );
-      const cell = dailyCell(
-        row,
-        capacityFor(day, calendar, capacities.get(id)),
-        future,
-      );
-      for (const [index, value] of [
-        cell.capacity,
-        cell.netChange,
-        cell.ratio,
-        cell.completed,
-      ].entries()) {
-        const td = tr.insertCell();
-        td.textContent = formatNumber(value, index === 2);
-        if (index === 0) {
-          td.classList.add("group-start");
-          td.title = t("当日の予定キャパシティ");
-        }
-        if (value === null) td.classList.add("unavailable");
-        if (index === 1) {
-          appendMovementBreakdown(
-            td,
-            row,
-            future,
-            charts
-              .find((chart) => chart.memberId === id)
-              ?.points.find((point) => point.day === day),
+    date.textContent = point.day.slice(5).replace("-", "/");
+    date.title = point.day;
+    row.append(date);
+    for (const [index, value] of [
+      reduction,
+      assessment.percent,
+      completed,
+    ].entries()) {
+      const cell = row.insertCell();
+      cell.textContent = formatNumber(value, index === 1);
+      if (index === 0) {
+        cell.classList.add("work-reduction-cell");
+        const amount = document.createElement("span");
+        amount.className = "work-reduction-value";
+        amount.textContent = cell.textContent;
+        cell.replaceChildren(amount);
+        if (!future) {
+          const detail = document.createElement("small");
+          detail.className = "cell-movement";
+          detail.textContent = t("更新 {pair}", {
+            pair: movementPair(updates),
+          });
+          detail.title = t(
+            "Remaining Work更新の減少分から増加分を引いた値。増えた日はマイナスです。追加・担当移管等は含めません。",
           );
-          if (value !== null)
-            td.classList.add(value > 0 ? "increase" : "decrease");
-          td.title = row
-            ? t("増加: {added} / 減少: {reduced} / {when}残量: {remaining}", {
-                added: formatNumber(row.added),
-                reduced: formatNumber(row.reduced),
-                when: t(
-                  day === localDay(asOf, settings.timeZone)
-                    ? "集計時点"
-                    : "日末",
-                ),
-                remaining: formatNumber(row.remaining),
-              }) +
-              (row.missingRemaining
-                ? t("（未入力{count}件を除く）", {
-                    count: row.missingRemaining,
-                  })
-                : "")
-            : t("対象Taskなし。取得済み範囲での増減は0です。");
+          cell.append(" ", detail);
         }
-        if (future && index !== 0)
-          td.title = t("集計時点より後の日付のため、実績は表示しません。");
       }
+      if (value === null) cell.classList.add("unavailable");
+      if (index === 0 && value !== null && value !== 0)
+        cell.classList.add(value < 0 ? "increase" : "decrease");
+      if (index === 1)
+        cell.title = t(
+          "当日のキャパシティ：{value} {unit}。残作業の減少量 ÷ キャパシティ × 100。",
+          { value: formatNumber(point.capacity), unit },
+        );
+      if (index === 2)
+        cell.title = t(
+          "当日のCompleted Work増分。訂正による負数も保持します。",
+        );
     }
   }
   container.append(table);

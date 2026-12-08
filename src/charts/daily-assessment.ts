@@ -22,7 +22,7 @@ const labels: Record<DailyStatus, string> = {
 function describe(value: DailyAssessment, unit: string) {
   const state = t(labels[value.status]);
   if (value.status === "future") return `${value.point.day} · ${state}`;
-  return `${value.point.day} · ${state}\n${t("純減 {value} / Cap {capacity} {unit}", { value: formatNumber(value.reduction), capacity: formatNumber(value.capacity), unit })}\n${t("キャパシティ比 {value}", { value: formatNumber(value.percent, true) })}\n${t("日別差分 {value} {unit}", { value: signedNumber(value.difference), unit })}`;
+  return `${value.point.day} · ${state}\n${t("残作業の減少量 {value} / Capacity {capacity} {unit}", { value: formatNumber(value.reduction), capacity: formatNumber(value.capacity), unit })}\n${t("キャパシティ比 {value}", { value: formatNumber(value.percent, true) })}\n${t("キャパシティとの差 {value} {unit}", { value: signedNumber(value.difference), unit })}`;
 }
 function svg(
   tag: string,
@@ -87,7 +87,7 @@ export function dailyAssessmentView(
     return section;
   }
   const heading = document.createElement("h3");
-  heading.textContent = t("日別の純減とキャパシティ");
+  heading.textContent = t("日別の残作業減少量とキャパシティ");
   const note = document.createElement("p");
   note.className = "daily-note";
   note.textContent = t(
@@ -301,11 +301,24 @@ export function dailyAssessmentView(
     }, "daily-plot-host"),
   );
   const key = document.createElement("p");
-  key.className = "daily-note";
-  key.textContent = t(
-    "緑：到達 · 橙：不足 · 青：途中。棒＝純減／Cap、日付下＝日別差分（{unit}）。",
-    { unit },
+  key.className = "daily-key";
+  for (const status of ["met", "short", "partial"] as const) {
+    const entry = document.createElement("span");
+    entry.className = `legend-item daily-${status}`;
+    const swatch = document.createElement("span");
+    swatch.className = "daily-key-swatch";
+    swatch.setAttribute("aria-hidden", "true");
+    entry.append(swatch, document.createTextNode(t(labels[status])));
+    key.append(entry);
+  }
+  const explanation = document.createElement("p");
+  explanation.className = "daily-note";
+  explanation.textContent = t(
+    "棒＝残作業の減少量／Capacity、日付下＝キャパシティとの差（{unit}）。",
+    {
+      unit,
+    },
   );
-  section.append(key);
+  section.append(key, explanation);
   return section;
 }

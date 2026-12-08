@@ -23,7 +23,6 @@ import { localDay } from "./domain/progress";
 import { renderWidget } from "./dashboard/widget";
 import { renderDashboardPreview } from "./dashboard/preview";
 import { ConfigurationPanel, resolveSprint } from "./dashboard/configuration";
-import { renderDailyTable } from "./features/table";
 import { buildBurndowns } from "./domain/burndown";
 import { renderBurndowns } from "./charts/burndown";
 import { memberFilter } from "./features/member-filter";
@@ -77,7 +76,7 @@ let automaticTimeZone = defaults.timeZone;
 function saveFilters() {
   preferences?.save(settings.teamId, {
     excludedMembers,
-    display: settings.display,
+    display: "chart",
     chartStyle: settings.chartStyle,
     timeZone: settings.timeZone,
     unit: settings.unit,
@@ -193,16 +192,6 @@ function render() {
         render();
       },
       filterOpen,
-    ),
-    select(
-      "表示",
-      [
-        ["chart", t("グラフ")],
-        ["table", t("表")],
-      ],
-      settings.display,
-      (display) => patch({ display: display as Settings["display"] }),
-      "display",
     ),
     select(
       "グラフ形式",
@@ -340,9 +329,7 @@ function render() {
     return;
   }
   const visibleData = { ...data, members: displayMembers };
-  if (settings.display === "table")
-    app.append(renderDailyTable(visibleData, settings));
-  else {
+  {
     const charts = buildBurndowns({
       idealCapacityPercent: settings.idealCapacityPercent,
       ...visibleData,
@@ -370,13 +357,18 @@ function render() {
   const effortNote = document.createElement("p");
   effortNote.className = "muted effort-policy";
   effortNote.textContent = t(
-    "未入力の工数は0として集計します。履歴の取得失敗は0にせずエラーにします。理想線は予定Capacityの残量です。",
+    "未入力の工数は0として集計します。履歴の取得失敗は0にせずエラーにします。理想線は残りキャパシティに設定割合を掛けた値です。",
   );
   const notes = document.createElement("details");
   notes.className = "report-notes";
   const notesTitle = document.createElement("summary");
   notesTitle.textContent = t("集計について");
-  notes.append(notesTitle, note, effortNote);
+  const fieldNote = document.createElement("p");
+  fieldNote.className = "muted";
+  fieldNote.textContent = t(
+    "残作業はRemaining Work、完了作業はCompleted Work、キャパシティはAzure DevOpsのチーム設定（Capacity）です。",
+  );
+  notes.append(notesTitle, fieldNote, note, effortNote);
   app.append(notes);
 }
 async function load() {

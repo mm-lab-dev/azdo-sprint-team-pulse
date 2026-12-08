@@ -1,5 +1,7 @@
 # Development
 
+Host screens follow SDK `themeApplied` events using the same background-luminance detection as Timeline. `data-host-theme` overrides OS appearance and sets the native controls' color scheme. Shared Pulse color tokens honor supplied SDK colors and provide readable light/dark fallbacks for missing surface and chart colors. SDK-free demos use `prefers-color-scheme`. Theme changes do not rerender or refetch reports. Listing screenshots explicitly use the light scheme.
+
 Use Node 22.12+ and npm 10+. From the Git root:
 
 ```powershell
@@ -24,6 +26,8 @@ Vite development routes use synthetic data and do not initialize the host SDK. P
 Append `&lang=en` or `&lang=ja` (or `?lang=…` on the root). Widget examples also accept `display=table`, `member=aki`, and `chartStyle=combined`. Browser storage contains preferences only, never work item data or tokens. Hub member exclusions and display options are scoped by host, project, user and team, with an in-memory fallback when storage is blocked.
 
 Host routes follow the SDK user's `globalization.timeZoneId`, overriding legacy stored zones. `src/data/windows-timezones.ts` contains the CLDR 48 territory-001 mapping; its Unicode-3.0 license is included in `docs/licenses/` and generated third-party notices. No runtime timezone lookup or external network request is added. Effort units remain explicit because project APIs do not expose a reliable unit; h/d/units are labels without numeric conversion.
+
+README screenshots are generated in English, including the dashboard example and catalog preview.
 
 ## Checks and assets
 

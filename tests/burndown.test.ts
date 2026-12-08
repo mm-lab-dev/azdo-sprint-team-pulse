@@ -122,7 +122,7 @@ describe("member burndowns", () => {
   it("shows zero planned capacity as zero and leaves unconfigured capacity unknown", () => {
     expect(member("ren").points.every((point) => point.ideal === 0)).toBe(true);
     const missingCapacity = member("aki", { capacities: new Map() });
-    expect(missingCapacity.idealUnavailable).toBe("Capに未設定あり");
+    expect(missingCapacity.idealUnavailable).toBe("キャパシティに未設定あり");
     expect(missingCapacity.points.every((point) => point.ideal === null)).toBe(
       true,
     );

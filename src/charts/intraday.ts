@@ -8,6 +8,7 @@ import {
 import { formatNumber } from "../domain/report";
 import { signedNumber } from "../domain/movement";
 import { changeNames } from "./change-labels";
+import { createChartDialog } from "./dialog";
 
 const NS = "http://www.w3.org/2000/svg";
 function svg(
@@ -29,43 +30,31 @@ export function openIntraday(
   unit: string,
 ) {
   const series = buildIntraday(chart, point);
-  const dialog = document.createElement("dialog");
-  dialog.className = "chart-dialog intraday-dialog";
-  dialog.setAttribute(
-    "aria-label",
+  const { dialog, content } = createChartDialog(
     t("{name} {day}の時間別変化", { name: chart.name, day: point.day }),
+    "intraday-dialog",
   );
-  const heading = document.createElement("h2");
-  heading.textContent = t("{name} {day}の時間別変化", {
-    name: chart.name,
-    day: point.day,
-  });
-  const close = document.createElement("button");
-  close.className = "close-chart";
-  close.textContent = t("閉じる");
-  close.type = "button";
-  close.addEventListener("click", () => dialog.close());
   const note = document.createElement("p");
   note.className = "muted";
   note.textContent = t(
-    "{zone} · 1時間足：胴体は開始→最終、ヒゲは時間内の最大・最小。橙は残量増加、青緑は減少、青線は時間帯ごとの最終残量です。",
+    "{zone} · 1時間足：胴体は開始→最終、ヒゲは時間内の最大・最小。橙は残量増加、青緑は減少、青線は時間帯ごとの最終残作業量です。",
     { zone: chart.timeZone },
   );
-  dialog.append(heading, close, note);
+  content.append(note);
   if (!series.samples.length) {
     const empty = document.createElement("p");
     empty.textContent =
       series.status === "future"
         ? t("未来日のため実績はありません。")
         : t("この日の日中履歴を取得できていません。");
-    dialog.append(empty);
+    content.append(empty);
   } else {
     if (series.status === "partial") {
       const partial = document.createElement("p");
       partial.textContent = t(
-        "範囲が不明な時間帯はローソク足を描かず、最終残量が分かる場合だけ点と線を表示します。",
+        "範囲が不明な時間帯はローソク足を描かず、最終残作業量が分かる場合だけ点と線を表示します。",
       );
-      dialog.append(partial);
+      content.append(partial);
     }
     if (
       series.status === "ready" &&
@@ -73,7 +62,7 @@ export function openIntraday(
     ) {
       const idle = document.createElement("p");
       idle.textContent = t("この日の残作業量の更新はありません。");
-      dialog.append(idle);
+      content.append(idle);
     }
     const timeFormatter = new Intl.DateTimeFormat(locale(), {
       timeZone: chart.timeZone,
@@ -133,7 +122,7 @@ export function openIntraday(
       svg(
         "text",
         { x: left, y: 16, class: "axis-label" },
-        `${t("残作業")} (${unit})`,
+        `${t("残作業（Remaining Work）")} (${unit})`,
       ),
     );
     for (let index = 0; index <= 4; index++) {
@@ -321,7 +310,7 @@ export function openIntraday(
       t("時刻"),
       t("変化の理由"),
       t("増減"),
-      `${t("残作業")} (${unit})`,
+      `${t("残作業（Remaining Work）")} (${unit})`,
     ]) {
       const th = document.createElement("th");
       th.scope = "col";
@@ -333,11 +322,11 @@ export function openIntraday(
       const row = body.insertRow();
       const reason =
         sample.kind === "opening"
-          ? t("開始残量")
+          ? t("開始時の残作業")
           : sample.kind === "closing"
             ? series.observedEnd < series.end
               ? t("集計時点")
-              : t("日末残量")
+              : t("日末の残作業")
             : `#${sample.change!.id} ${t(changeNames[sample.change!.kind])}`;
       for (const value of [
         time(sample.at),
@@ -349,7 +338,7 @@ export function openIntraday(
       }
     }
     scroll.append(table);
-    dialog.append(drawing, selected, scroll);
+    content.append(drawing, selected, scroll);
   }
   dialog.addEventListener("close", () => {
     dialog.remove();

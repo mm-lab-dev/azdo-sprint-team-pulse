@@ -1,5 +1,11 @@
 # Testing
 
+## Current candidate: 0.1.17
+
+- 138 unit tests, type checking, and production build pass. The latest application E2E run passed all 24 tests, including bilingual field-aligned labels, signed changes, inline update breakdowns, filter dismissal, host themes, dialogs, and responsive charts/widgets.
+- README screenshots and widget catalog preview use English synthetic data views and reflect current terminology.
+- VSIX inventory, identity, asset hashes, and SHA-256 are recorded in artifacts/release-inspection.json. Real Azure DevOps acceptance and publication remain pending.
+
 Run `npm ci`, `npm run check`, `npm run test:e2e` and `npm run package:vsix` using Node 22.12 or later. See [development](docs/development.md) for browser installation and output paths.
 
 The automated suite covers revision arithmetic, assignments/scope changes, missing data, calendar/capacity, time zones and DST, daily/hourly candles, API normalization/pagination/failure handling, settings, bilingual UI, configuration persistence and responsive widget plots.

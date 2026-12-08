@@ -211,7 +211,9 @@ it("does not invent ratios before the Sprint, after ideal reaches zero or for mi
     ).percent,
   ).toBeNull();
   expect(
-    capacityComparison({ ...ended, idealUnavailable: "Capに未設定あり" })
-      .percent,
+    capacityComparison({
+      ...ended,
+      idealUnavailable: "キャパシティに未設定あり",
+    }).percent,
   ).toBeNull();
 });

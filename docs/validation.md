@@ -160,8 +160,37 @@ Prepared on 2026-12-08. Each widget member now has the name on the upper left an
 - `npm run check`: 138 tests passed; type checking/build passed. The package includes both theme assets. Native host menu rendering cannot be established by the iframe browser tests.
 - Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.14.vsix`; 22 packaged files verified. SHA-256: `e44df334a6d8d850b654b983e72c9e0263b79081440387c139c0638236424930`. No upload or publication performed.
 
+## 0.1.15 candidate — Host theme switching
+
+- Registered host theme tracking before SDK initialization and applied it again after readiness, following Timeline's `themeApplied` approach. Host appearance overrides OS preference; SDK-free previews follow the OS. Shared surfaces, controls, text and semantic chart/status colors now have light/dark fallbacks while preserving explicit SDK colors.
+- `npm run check`: 138 tests passed; type checking/build passed. `npm run test:e2e`: 21 tests passed. Host contract simulations cover initial dark theme under a light OS, switching back to light under a dark OS, live hub/widget/configuration/dialog/table/filter changes, SDK surface overrides, system-themed previews and no additional API requests.
+- Synthetic screenshots reviewed: `artifacts/theme-hub-dark.png`, `artifacts/theme-widget-dark.png`, `artifacts/theme-widget-config-dark.png`, and `artifacts/theme-table-filter-dark.png`. Real Azure DevOps acceptance remains pending.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.15.vsix`; 22 packaged files verified. SHA-256: `773ebfb8c463ee056d0563db138828c6af248a72dc65e7ec03e5c804b322a72e`. No upload or publication performed.
+
+## 0.1.16 candidate — Visual legends and combined member reports
+
+- Translated remaining-capacity labels and replaced textual style descriptions with matching line/candle/bar/band swatches. Ideal lines are now solid. Main reports always include a compact per-member daily table below the original charts and daily comparison, omitting the Cap column but retaining its value in the ratio tooltip. Net reduction and Completed delta have distinct labels and values.
+- Removed static detail panels from normal and expanded charts; hover/focus tooltips retain the full breakdown and keyboard/click hourly navigation. Member/hourly dialogs use a sticky name/X-close header. Legacy hub table preferences no longer hide charts; widget table mode remains supported.
+- `npm run check`: 138 tests passed; type checking/build passed. `npm run test:e2e`: 23 tests passed. Coverage includes bilingual legends, solid versus dashed samples, simultaneous charts/tables, a 12h net reduction versus 7h Completed delta, hover/focus/Escape, sticky header/close geometry, both original chart styles, dark/light themes and unchanged API request counts.
+- Synthetic screenshots reviewed: `artifacts/member-report-ja.png`, `artifacts/member-report-dark.png`, `artifacts/widget-details-fixed-header.png`. Real-host acceptance remains pending.
+- Archive: `artifacts/mm-lab.azdo-sprint-team-pulse-0.1.16.vsix`; all 22 packaged files verified. SHA-256: `6af49eeb25ff204b83635f36259bfe17f317cfc2a0259f08571e2f6863de5a4c`, independently matched with `Get-FileHash`. Formatting and screenshot generation passed. No upload or publication performed.
+
 The exact commands are maintained in [development](development.md). Package checksums and browser failure artifacts are written under ignored `artifacts/`.
 
 ## Not established by local checks
 
 Real Azure DevOps installation, actual API responses/permissions, SDK configuration save/reload and host theme behavior remain pending. No real organization data has been fetched in this preparation. Do not interpret the mocked API tests as real-host acceptance. Complete [TESTING](../TESTING.md) before public release.
+
+## 項目名との対応整理（2026-12-08）
+
+- Remaining Workの残量・減少量・増減と、Completed Workの増減を区別して日本語／英語の見出し・凡例・詳細・ウィジェット・設定説明を更新。Capacityの略称を展開し、比率の比較対象を説明。
+- 更新内訳の1行表示と既存の計算式・符号・期間・保存設定を維持。単体138件・E2E24件が成功。日本語の日別表と英語のウィジェット画像を目視確認。
+- この作業ではバージョン変更・VSIX生成・公開・コミットを行っていません。
+
+## 0.1.17 candidate — Azure DevOps field names and inline update breakdown
+
+- Remaining Work balances, decreases, and signed changes are named distinctly across Japanese/English charts, tables, dialogs, widgets, and configuration. Completed Work changes and team Capacity are identified explicitly. Formulas, signs, units, history scope, and saved settings are preserved.
+- Daily work-reduction cells retain update increases/decreases on one line. Member popups close on outside clicks or Escape and remain open through selection redraws.
+- Release checks: 138 unit tests, type checking, production build, and formatting pass. The latest application E2E run passed all 24 tests. English overview, hourly, dashboard, configuration, and catalog-preview images are regenerated; overview/dashboard are visually reviewed.
+- Archive: artifacts/mm-lab.azdo-sprint-team-pulse-0.1.17.vsix; 22 packaged files verified byte-for-byte against the allowlist. Version, publisher, extension ID, read-only scopes, contribution URIs, exclusions, and SHA-256 are checked. SHA-256: 91450a3d195ed2cb695d70f07b222397967442d795592dc3fde3f0b7334c8574.
+- Real-host acceptance, Marketplace upload/publication, and committing these changes remain pending.

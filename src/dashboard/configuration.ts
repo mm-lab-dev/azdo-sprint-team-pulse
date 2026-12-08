@@ -226,7 +226,12 @@ export class ConfigurationPanel {
     );
     const note = document.createElement("p");
     note.className = "muted";
-    note.textContent = t("工数とキャパシティの単位をそろえてください。");
+    note.textContent =
+      t("工数とキャパシティの単位をそろえてください。") +
+      " " +
+      t(
+        "残作業はRemaining Work、完了作業はCompleted Work、キャパシティはAzure DevOpsのチーム設定（Capacity）です。",
+      );
     const status = document.createElement("p");
     status.setAttribute("role", "status");
     status.textContent = this.busy

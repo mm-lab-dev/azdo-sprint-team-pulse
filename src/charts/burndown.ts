@@ -13,6 +13,10 @@ import { openIntraday } from "./intraday";
 import { changeNames as names } from "./change-labels";
 import { capacityComparison } from "../domain/capacity-comparison";
 import { dailyAssessmentView, dailyRange } from "./daily-assessment";
+import { chartLegend } from "./legend";
+import { chartTooltip } from "./tooltip";
+import { memberDailyTable } from "../features/table";
+import { createChartDialog } from "./dialog";
 
 const NS = "http://www.w3.org/2000/svg";
 function svg<K extends keyof SVGElementTagNameMap>(
@@ -39,18 +43,24 @@ function element<K extends keyof HTMLElementTagNameMap>(
 function describe(point: BurndownPoint, unit: string): string {
   const title = point.baseline ? t("開始時（初日より前の状態）") : point.day;
   if (point.status === "future")
-    return `${title}\n${t("未来日のため実績はありません。")}\nCap: ${formatNumber(point.capacity)} ${unit}\n${t("理想残作業: {value} {unit}", { value: formatNumber(point.ideal), unit })}`;
+    return `${title}\n${t("未来日のため実績はありません。")}\nCapacity: ${formatNumber(point.capacity)} ${unit}\n${t("理想残作業（Remaining Work）: {value} {unit}", { value: formatNumber(point.ideal), unit })}`;
   if (point.status === "missing")
     return `${title}\n${t("未入力・未取得を含むため残作業を確定できません。")}`;
   const lines = [
     title,
-    t("残作業: {value} {unit}", { value: formatNumber(point.remaining), unit }),
-    t("理想残作業: {value} {unit}", { value: formatNumber(point.ideal), unit }),
+    t("残作業（Remaining Work）: {value} {unit}", {
+      value: formatNumber(point.remaining),
+      unit,
+    }),
+    t("理想残作業（Remaining Work）: {value} {unit}", {
+      value: formatNumber(point.ideal),
+      unit,
+    }),
   ];
   if (!point.baseline) {
     const movement = dailyMovement(point);
     lines.push(
-      t("前日残作業: {value} {unit}", {
+      t("前日残作業（Remaining Work）: {value} {unit}", {
         value: formatNumber(point.openingRemaining),
         unit,
       }),
@@ -63,7 +73,7 @@ function describe(point: BurndownPoint, unit: string): string {
             low: formatNumber(candle.low),
             unit,
           })
-        : t("開始値・日中範囲が不明（最終残量のみ表示）"),
+        : t("開始値・日中範囲が不明（最終残作業量のみ表示）"),
     );
     lines.push(
       t("全増減: {pair}（差引 {net}）{unit}", {
@@ -78,7 +88,7 @@ function describe(point: BurndownPoint, unit: string): string {
     lines.push(
       t("内訳・追加／移管等: {pair}", { pair: movementPair(movement.scope) }),
     );
-    lines.push(`Cap: ${formatNumber(point.capacity)} ${unit}`);
+    lines.push(`Capacity: ${formatNumber(point.capacity)} ${unit}`);
   }
   for (const change of point.changes) {
     lines.push(
@@ -99,7 +109,7 @@ function plot(
     (width, height) =>
       drawPlot(chart, scale, unit, compact, style, {
         width,
-        height: compact ? height : height - 140,
+        height,
       }),
     compact ? "compact-plot-host" : "full-plot-host",
   );
@@ -128,9 +138,9 @@ function drawPlot(
   });
   drawing.append(
     svg(
-      "title",
+      "desc",
       {},
-      `${chart.name}: ${style === "candle" ? t("胴体：前日→最終 / ヒゲ：日中最大・最小 / 青線：最終残量 / 破線：理想線。＋／−合計は内訳に表示。") : t("実線：残作業 / 破線：理想線 / 棒：0からの増加・減少（追加・移管等は淡色・点線）。同じ工数目盛で表示。")}`,
+      `${chart.name}: ${style === "candle" ? t("胴体：前日→最終 / ヒゲ：日中最大・最小 / 青線：最終残作業量 / 理想線。＋／−合計は内訳に表示。") : t("実線：残作業 / 理想線 / 棒：0からの増加・減少（追加・移管等は淡色・点線）。同じ工数目盛で表示。")}`,
     ),
   );
   const left = compact ? 10 : 48,
@@ -170,7 +180,7 @@ function drawPlot(
       svg(
         "text",
         { x: left, y: 17, class: "axis-label" },
-        `${style === "candle" ? t("残作業") : t("残作業・当日増減")} (${unit})`,
+        `${style === "candle" ? t("残作業（Remaining Work）") : t("残作業・当日増減")} (${unit})`,
       ),
     );
   for (const [index, point] of chart.points.entries()) {
@@ -189,7 +199,7 @@ function drawPlot(
       class: "day-off-region",
       "data-day-off": point.day,
     });
-    region.append(svg("title", {}, t("{day}：Day Off", { day: point.day })));
+    region.append(svg("title", {}, t("{day}：非稼働日", { day: point.day })));
     drawing.append(region);
   }
   for (const value of scale.ticks) {
@@ -260,7 +270,7 @@ function drawPlot(
       d: path("remainingCapacity"),
       class: "capacity-line",
       "data-series": "capacity",
-      "aria-label": t("Remaining Capacity（残りキャパシティ）"),
+      "aria-label": t("残りキャパシティ"),
     }),
     svg("path", {
       d: path("ideal"),
@@ -273,12 +283,7 @@ function drawPlot(
     class: "actual-line",
     "data-series": "actual",
   });
-  const details = element("div", "chart-detail");
-  details.setAttribute("role", "status");
-  const latest =
-    [...chart.points].reverse().find((point) => point.status !== "future") ??
-    chart.points[0]!;
-  details.textContent = describe(latest, unit);
+  const tooltip = chartTooltip(container);
   for (const point of chart.points) {
     const candle = style === "candle" ? dailyCandle(point) : null;
     const marker = point.changes.some(isScopeMarker);
@@ -291,7 +296,7 @@ function drawPlot(
       "data-status": point.status,
       class: "chart-point",
     });
-    group.append(svg("title", {}, describe(point, unit)));
+    tooltip.bind(group, describe(point, unit));
     if (point.baseline || point.status === "future") {
       group.removeAttribute("tabindex");
       group.setAttribute("role", "img");
@@ -377,16 +382,10 @@ function drawPlot(
         ),
       );
     }
-    const show = () => {
-      details.textContent = describe(point, unit);
-    };
     const activate = () => {
-      show();
       if (!point.baseline && point.status !== "future")
         openIntraday(chart, point, group, unit);
     };
-    group.addEventListener("mouseenter", show);
-    group.addEventListener("focus", show);
     group.addEventListener("click", activate);
     group.addEventListener("keydown", (event) => {
       if (event.key === "Enter" || event.key === " ") {
@@ -415,14 +414,6 @@ function drawPlot(
         class: "movement-zero",
       }),
     );
-    if (!compact)
-      drawing.append(
-        svg(
-          "text",
-          { x: left, y: 270, class: "axis-label movement-key" },
-          t("棒 ＋増加／−減少 · 淡色・点線：追加・移管等"),
-        ),
-      );
     const width = Math.min(24, ((right - left) / chart.points.length) * 0.55);
     for (const point of chart.points) {
       if (point.baseline) continue;
@@ -435,7 +426,7 @@ function drawPlot(
         "data-day": point.day,
         "aria-label": describe(point, unit),
       });
-      group.append(svg("title", {}, describe(point, unit)));
+      tooltip.bind(group, describe(point, unit));
       group.append(
         svg("rect", {
           x: x(point) - width / 2 - 4,
@@ -511,15 +502,9 @@ function drawPlot(
             }),
           );
       }
-      const show = () => {
-        details.textContent = describe(point, unit);
-      };
       const activate = () => {
-        show();
         openIntraday(chart, point, group, unit);
       };
-      group.addEventListener("mouseenter", show);
-      group.addEventListener("focus", show);
       group.addEventListener("click", activate);
       group.addEventListener("keydown", (event) => {
         if (event.key === "Enter" || event.key === " ") {
@@ -530,7 +515,7 @@ function drawPlot(
       layer.append(group);
     }
   }
-  container.append(drawing, details);
+  container.append(drawing);
   return container;
 }
 
@@ -545,33 +530,7 @@ export function renderBurndowns(
     compact ? "burndowns compact-burndowns" : "burndowns",
   );
   section.setAttribute("aria-label", t("メンバー別バーンダウン"));
-  const legend = element("p", "chart-legend");
-  legend.append(
-    element("span", "legend-capacity", t("緑破線：Remaining Capacity")),
-    element(
-      "span",
-      "legend-actual",
-      style === "candle" ? t("青線：最終残量") : t("実線：残作業"),
-    ),
-    element(
-      "span",
-      "legend-ideal",
-      t("破線：理想線（キャパシティの{percent}%）", {
-        percent: charts[0]?.idealCapacityPercent ?? 80,
-      }),
-    ),
-    element(
-      "span",
-      "legend-added",
-      style === "candle" ? t("橙：残量増加") : t("橙の棒：＋増加"),
-    ),
-    element(
-      "span",
-      "legend-reduced",
-      style === "candle" ? t("青緑：残量減少") : t("青緑の棒：−減少"),
-    ),
-  );
-  legend.append(element("span", "legend-day-off", t("グレー帯：Day Off")));
+  const legend = chartLegend(style, charts[0]?.idealCapacityPercent ?? 80);
   section.append(legend);
   if (!compact) {
     const help = element("details", "chart-help");
@@ -591,7 +550,7 @@ export function renderBurndowns(
         "muted",
         style === "candle"
           ? t(
-              "胴体は前日→当日最終、ヒゲは日中の最大・最小残量。青線は各日の最終残量を結びます。増加・減少の合計は内訳に表示。履歴が不明ならローソク足を描かず、最終残量が分かる場合は青線と点で表示します。未来日の実績は描きません。",
+              "胴体は前日→当日最終、ヒゲは日中の最大・最小残量。青線は各日の最終残作業量を結びます。増加・減少の合計は内訳に表示。履歴が不明ならローソク足を描かず、最終残作業量が分かる場合は青線と点で表示します。未来日の実績は描きません。",
             )
           : t(
               "線と棒は同じ日付・工数目盛で表示。全員共通の目盛です。当日は集計時点、過去日は日末の残作業です。点や棒を選ぶと内訳を確認できます。未来日は実績を描かず、未入力・未取得日は線を途切れさせます。",
@@ -623,33 +582,22 @@ export function renderBurndowns(
       t("{name}のグラフを拡大", { name: chart.name }),
     );
     expand.addEventListener("click", () => {
-      const dialog = element("dialog", "chart-dialog");
+      const { dialog, content } = createChartDialog(
+        chart.name,
+        "member-chart-dialog",
+      );
       dialog.setAttribute(
         "aria-label",
         t("{name}のバーンダウン詳細", { name: chart.name }),
       );
-      const close = element("button", "close-chart", t("閉じる"));
-      close.type = "button";
-      close.addEventListener("click", () => dialog.close());
-      dialog.append(
-        element("h2", "", chart.name),
-        close,
-        element(
-          "p",
-          "muted",
-          style === "candle"
-            ? t(
-                "胴体：前日→最終 / ヒゲ：日中最大・最小 / 青線：最終残量 / 破線：理想線。＋／−合計は内訳に表示。",
-              )
-            : t(
-                "実線：残作業 / 破線：理想線 / 棒：0からの増加・減少（追加・移管等は淡色・点線）。同じ工数目盛で表示。",
-              ),
-        ),
+      content.append(
+        chartLegend(style, chart.idealCapacityPercent),
         plot(chart, scale, unit, false, style),
         dailyAssessmentView(chart, unit, false, assessmentRange),
+        memberDailyTable(chart, unit),
       );
       if (chart.idealUnavailable)
-        dialog.append(
+        content.append(
           element(
             "p",
             "muted",
@@ -740,6 +688,7 @@ export function renderBurndowns(
           t("理想線なし：{reason}", { reason: t(chart.idealUnavailable) }),
         ),
       );
+    if (!compact) card.append(memberDailyTable(chart, unit));
     grid.append(card);
   }
   section.append(grid);
@@ -748,7 +697,7 @@ export function renderBurndowns(
       element(
         "p",
         "compact-axis",
-        `${charts[0]!.points[1]?.day.slice(5).replace("-", "/")} – ${charts[0]!.points.at(-1)!.day.slice(5).replace("-", "/")} · ${t("共通目盛 {min}–{max} {unit}", { min: scale.min, max: scale.max, unit })} · ${style === "candle" ? t("ヒゲ＝日中最大・最小") : t("淡色・点線＝追加・移管等")} · ${t("下段：日別判定（100%）")}`,
+        `${charts[0]!.points[1]?.day.slice(5).replace("-", "/")} – ${charts[0]!.points.at(-1)!.day.slice(5).replace("-", "/")} · ${t("共通目盛 {min}–{max} {unit}", { min: scale.min, max: scale.max, unit })} · ${t("下段：日別判定（100%）")}`,
       ),
     );
   return section;

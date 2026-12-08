@@ -12,21 +12,33 @@ This is a release candidate. Before a public Marketplace release, share/install 
 2. Open configuration and select a team and Sprint, or enable **Follow the current Sprint**.
 3. Choose members, table/chart, language and effort units, then save. Refresh data using the widget's upper-right icon.
 
-Each widget chart has the member name on top, with remaining work, ideal value and details on the right. The chart fills the width below; multiple members are stacked vertically.
+Each widget chart has the member name on top, with Remaining Work, ideal value and details on the right. The chart fills the width below; multiple members are stacked vertically.
 
-Open **Boards → Sprint Team Pulse** for full charts and daily tables. The toolbar selects a team and Sprint; the current host team (or first team) and current Sprint are selected automatically, falling back to the next or last Sprint. Language is in the page header; refresh is beside the Sprint controls. Display filters offer member checkboxes with **Select all / Clear all** and chart/table options. Effort units are under **Display options**. Filters are remembered per organization, project, user and team. Select a chart date for hourly candles and recorded changes.
+Open **Boards → Sprint Team Pulse** for each member's charts and daily table together. The toolbar selects a team and Sprint; the current host team (or first team) and current Sprint are selected automatically, falling back to the next or last Sprint. Language is in the page header; refresh is beside the Sprint controls. Filters offer member checkboxes with **Select all / Clear all** and chart styles. Effort units are under **Display options**. Filters are remembered per organization, project, user and team. Hover or focus a chart date for values; select it for hourly changes. Detail dialogs keep their title and X close button visible while scrolling.
 
 ![Compact dashboard widget using synthetic sample data](https://raw.githubusercontent.com/mm-lab-dev/azdo-sprint-team-pulse/main/resources/readme/dashboard.png)
+
+## Azure DevOps field names
+
+| Display                              | Source or calculation                                        |
+| ------------------------------------ | ------------------------------------------------------------ |
+| Remaining Work                       | Remaining Work balance at the reference time                 |
+| Remaining Work decrease              | Update decreases minus increases; negative means an increase |
+| Remaining Work change (widget table) | Update increases minus decreases; negative means a decrease  |
+| Completed Work change                | Daily Completed Work delta, including negative corrections   |
+| Capacity                             | Capacity from Azure DevOps team settings                     |
+
+The daily table compares Remaining Work decrease with daily Capacity. The card header compares the Remaining Work balance with remaining Capacity on the reference day. The ideal line is derived from remaining Capacity and the configured percentage.
 
 ## Read the charts
 
 - **Body:** previous close to today's close. Orange means an increase; teal means a decrease.
-- **Wicks:** intraday high/low. **Blue line:** closing workload. **Green dashed line:** full remaining capacity. **Grey dashed line:** the ideal load guideline, defaulting to 80% of remaining capacity and adjustable in display options/widget configuration. Grey bands mark each member's days off.
+- **Wicks:** intraday high/low. **Blue line:** closing Remaining Work. **Green dashed line:** full remaining capacity. **Grey solid line:** the ideal load guideline, defaulting to 80% of remaining capacity and adjustable in display options/widget configuration. Grey bands mark each member's days off. Visual legend samples match the actual lines, candles, bars and bands.
 - Details separate work updates from Task additions, iteration moves, transfers and other scope changes. Blank effort fields count as zero; unreadable history fails the report.
 
-In tables, **Work change** is net daily Remaining Work updates, **Capacity ratio** is −work change / Cap × 100, and **Completed change** is the daily Completed Work delta. Recorded reductions are not measured working hours or individual productivity.
+Each member's table shows date, **Remaining Work decrease** (Remaining Work decreases minus increases), **Capacity ratio** (Remaining Work decrease / daily capacity × 100), and **Completed Work change** (the independent daily Completed Work delta). Capacity is in the ratio tooltip rather than a separate column. For example, a 5h Remaining Work reduction and a 7h Completed increase are both valid. Recorded reductions are not measured working hours or individual productivity.
 
-The daily comparison below the main charts judges each day against **100% of that day's capacity**, independently of the ideal-line setting or previous days. It shows net reduction, capacity and the daily difference. The widget keeps its existing chart and adds a thin status strip: green = met, orange = shortfall, blue = today/in progress, grey = not applicable; future days are blank. Hover for values, select a day for hourly details, or open the member's details for the full comparison.
+The daily comparison below the main charts judges each day against **100% of that day's capacity**, independently of the ideal-line setting or previous days. It shows Remaining Work decrease, capacity and the daily difference. The widget keeps its existing chart and adds a thin status strip: green = met, orange = shortfall, blue = today/in progress, grey = not applicable; future days are blank. Hover for values, select a day for hourly details, or open the member's details for the full comparison.
 
 ## Settings and requirements
 
