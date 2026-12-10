@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.19 — Release candidate
+
+- Load widget charts as members enter view, sharing Task histories and preserving transfers, common scales, retries and refresh.
+
 ## 0.1.18 — Release candidate
 
 - Keep member cards evenly spaced when only two members are selected, with responsive wrapping on narrow screens.

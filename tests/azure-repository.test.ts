@@ -90,27 +90,36 @@ function fixture(
     failHistory?: boolean;
     paged?: boolean;
     history?: ReturnType<typeof raw>[];
+    queryIds?: (query: string) => number[];
+    historyForId?: (id: number) => ReturnType<typeof raw>[];
+    beforeHistory?: (id: number) => Promise<void>;
     capacityMembers?: {
-      teamMember: { id: string; displayName: string };
+      teamMember: { id: string; displayName: string; uniqueName?: string };
       activities: { capacityPerDay: number }[];
       daysOff: [];
     }[];
   } = {},
 ) {
   const calls: string[] = [];
+  const queries: string[] = [];
   const reader: Reader = {
-    async request<T>(path: string): Promise<T> {
+    async request<T>(path: string, body?: unknown): Promise<T> {
       calls.push(path);
       let result: unknown;
-      if (path.includes("/_apis/wit/wiql"))
+      if (path.includes("/_apis/wit/wiql")) {
+        const query = (body as { query: string }).query;
+        queries.push(query);
         result = {
           workItems: options.oversized
             ? Array.from({ length: 1001 }, (_, i) => ({ id: i + 1 }))
-            : [{ id: 1 }],
+            : (options.queryIds?.(query) ?? [1]).map((id) => ({ id })),
         };
-      else if (path.includes("/revisions")) {
+      } else if (path.includes("/revisions")) {
+        const id = Number(path.match(/workitems\/(\d+)/)![1]);
+        await options.beforeHistory?.(id);
         if (options.failHistory) throw new Error("403");
         const history =
+          options.historyForId?.(id) ??
           options.history ??
           (options.paged
             ? Array.from({ length: 201 }, (_, i) =>
@@ -175,6 +184,7 @@ function fixture(
   };
   return {
     calls,
+    queries,
     repo: new AzureRepository(
       reader,
       { id: "project", name: "Project" },
@@ -188,6 +198,109 @@ const settings = {
   teamId: "team",
   iterationId: "sprint",
 };
+describe("lazy widget sessions", () => {
+  const capacityMembers = ["a", "b"].map((id) => ({
+    teamMember: {
+      id,
+      displayName: "Duplicate Name",
+      uniqueName: `${id}@example.test`,
+    },
+    activities: [{ capacityPerDay: 6 }],
+    daysOff: [] as [],
+  }));
+  it("fetches metadata first and reuses full transfer histories across concurrent and repeated member loads", async () => {
+    const { repo, calls, queries } = fixture({
+      capacityMembers,
+      history: [
+        raw(1, "2026-12-06T01:00:00Z", 10),
+        raw(2, "2026-12-07T01:00:00Z", 8),
+        raw(3, "2026-12-07T02:00:00Z", 8, {
+          "System.AssignedTo": { id: "b", displayName: "B" },
+        }),
+        raw(4, "2026-12-07T03:00:00Z", 5, {
+          "System.AssignedTo": { id: "b", displayName: "B" },
+        }),
+        raw(5, "2026-12-17T01:00:00Z", 0), // beyond the session cutoff
+      ],
+    });
+    const session = await repo.openWidget(settings);
+    expect(calls).toHaveLength(6);
+    expect(queries).toHaveLength(0);
+    const [a, b] = await Promise.all([
+      session.loadMember("a"),
+      session.loadMember("b"),
+    ]);
+    expect(queries).toHaveLength(2);
+    expect(queries[0]).toContain(
+      "AND EVER [System.AssignedTo] = 'a@example.test'",
+    );
+    expect(queries[1]).toContain(
+      "AND EVER [System.AssignedTo] = 'b@example.test'",
+    );
+    expect(queries.join(" ")).not.toContain("Duplicate Name");
+    expect(calls.filter((path) => path.includes("/revisions"))).toHaveLength(1);
+    expect(a.revisions).toEqual(b.revisions);
+    expect(a.revisions).toHaveLength(4);
+    const chart = (data: typeof a) =>
+      buildBurndowns({ ...data, timeZone: settings.timeZone })[0]!;
+    const first = (data: typeof a) =>
+      chart(data).points.find((point) => point.day === sprint.start)!;
+    expect(first(a).remaining).toBe(0);
+    expect(first(a).progress?.reduced).toBe(2);
+    expect(first(b).remaining).toBe(5);
+    expect(first(b).progress?.reduced).toBe(3);
+    const count = calls.length;
+    await session.loadMember("a");
+    expect(calls).toHaveLength(count);
+    session.dispose();
+    expect(() => session.loadMember("b")).toThrow();
+  });
+  it("uses a shared broad query when an account name is unavailable and retries failed histories", async () => {
+    const options = {
+      failHistory: true,
+      capacityMembers: capacityMembers.map(({ teamMember, ...rest }) => ({
+        ...rest,
+        teamMember: { id: teamMember.id, displayName: teamMember.displayName },
+      })),
+    };
+    const { repo, queries, calls } = fixture(options);
+    const session = await repo.openWidget(settings);
+    await expect(session.loadMember("a")).rejects.toThrow("403");
+    options.failHistory = false;
+    await session.loadMember("a");
+    await session.loadMember("b");
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).not.toContain("EVER [System.AssignedTo]");
+    expect(calls.filter((path) => path.includes("/revisions"))).toHaveLength(2);
+    session.dispose();
+    const fresh = await repo.openWidget(settings);
+    await fresh.loadMember("a");
+    expect(queries).toHaveLength(2);
+    fresh.dispose();
+  });
+  it("bounds concurrent histories across members and stops queued requests on disposal", async () => {
+    const releases: (() => void)[] = [];
+    const { repo, calls } = fixture({
+      capacityMembers,
+      queryIds: () => [1, 2, 3, 4, 5, 6],
+      beforeHistory: () =>
+        new Promise<void>((resolve) => releases.push(resolve)),
+    });
+    const session = await repo.openWidget(settings);
+    const reads = Promise.allSettled([
+      session.loadMember("a"),
+      session.loadMember("b"),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(releases).toHaveLength(4);
+    session.dispose();
+    releases.forEach((release) => release());
+    expect((await reads).every((result) => result.status === "rejected")).toBe(
+      true,
+    );
+    expect(calls.filter((path) => path.includes("/revisions"))).toHaveLength(4);
+  });
+});
 describe("read-only report retrieval", () => {
   it("enables time precision for the timestamp-based WIQL candidate query", async () => {
     const { repo, calls } = fixture();

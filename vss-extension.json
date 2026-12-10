@@ -2,7 +2,7 @@
   "manifestVersion": 1,
   "id": "azdo-sprint-team-pulse",
   "publisher": "mm-lab",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "name": "Sprint Team Pulse",
   "description": "Read-only Sprint burndowns for each team member, with daily and hourly workload changes.",
   "public": true,

@@ -699,6 +699,36 @@ button:focus-visible {
   gap: 10px;
   margin: 0;
 }
+.lazy-member-slot {
+  min-width: 0;
+  min-height: 0;
+}
+.lazy-member-slot > .compact-burndowns,
+.lazy-member-slot > .compact-burndowns > .burndown-grid {
+  display: contents;
+}
+.lazy-member-slot > .compact-burndowns > .chart-legend,
+.lazy-member-slot > .compact-burndowns > .compact-axis {
+  display: none;
+}
+.lazy-member-slot .burndown-card {
+  box-sizing: border-box;
+  height: 100%;
+}
+.compact-burndowns .member-placeholder {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+}
+.member-placeholder h2,
+.member-placeholder p {
+  margin: 0;
+  font-size: 12px;
+}
+.member-placeholder [role="alert"] {
+  overflow: auto;
+}
 .compact-burndowns .chart-header,
 .compact-burndowns .compact-value {
   align-self: center;

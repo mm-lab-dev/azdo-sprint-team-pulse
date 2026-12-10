@@ -524,6 +524,7 @@ export function renderBurndowns(
   unit: string,
   compact = false,
   style: GraphStyle = "candle",
+  shared?: { scale: ChartScale; assessmentRange: { min: number; max: number } },
 ): HTMLElement {
   const section = element(
     "section",
@@ -565,8 +566,8 @@ export function renderBurndowns(
       "--member-count",
       String(Math.max(1, charts.length)),
     );
-  const scale = combinedScale(charts, style);
-  const assessmentRange = dailyRange(charts);
+  const scale = shared?.scale ?? combinedScale(charts, style);
+  const assessmentRange = shared?.assessmentRange ?? dailyRange(charts);
   for (const chart of charts) {
     const card = element("article", "burndown-card");
     const header = element("div", "chart-header");

@@ -13,6 +13,8 @@ async function host(
     hostTimeZone?: string;
     memberName?: string;
     performanceScenario?: boolean;
+    lazyMembers?: number;
+    beforeHistory?: (id: number) => Promise<void>;
     completedStage?: () => number;
     dailyScenario?: boolean;
     hostTheme?: "light" | "dark";
@@ -21,17 +23,23 @@ async function host(
   // 12 Sprint Tasks across 3 people, plus 311 unrelated updated items.
   // Item 12 leaves both the Sprint and Task type during the period.
   const histories = Array.from({ length: 323 }, (_, index) => {
-    const related = index < 12;
+    const related =
+      index < (options.lazyMembers ? options.lazyMembers * 4 : 12);
+    const member = String.fromCharCode(
+      97 + (index % (options.lazyMembers ?? 3)),
+    );
     const fields = {
       "System.ChangedDate": "2026-12-06T01:00:00Z",
       "System.WorkItemType": related ? "Task" : "Bug",
       "System.IterationPath": related ? "Project\\Sprint" : "Project\\Other",
       "System.AreaPath": "Project",
       "System.AssignedTo": {
-        id: ["a", "b", "c"][index % 3],
+        id: member,
         displayName: "Sample",
+        uniqueName: `${member}@example.test`,
       },
-      "Microsoft.VSTS.Scheduling.RemainingWork": 10,
+      "Microsoft.VSTS.Scheduling.RemainingWork":
+        options.lazyMembers && member === "j" ? 500 : 10,
       "Microsoft.VSTS.Scheduling.CompletedWork": 0,
     };
     return [
@@ -42,6 +50,15 @@ async function host(
         fields: {
           ...fields,
           "System.ChangedDate": "2026-12-07T01:00:00Z",
+          ...(options.lazyMembers && index === 0
+            ? {
+                "System.AssignedTo": {
+                  id: "b",
+                  displayName: "Member b",
+                  uniqueName: "b@example.test",
+                },
+              }
+            : {}),
           ...(index === 11
             ? {
                 "System.IterationPath": "Project\\Other",
@@ -136,13 +153,20 @@ async function host(
             teamMember: {
               id: "a",
               displayName: options.memberName ?? "Sample Member",
+              uniqueName: "a@example.test",
             },
             activities: [{ capacityPerDay: 6 }],
             daysOff: [],
           },
-          ...(options.performanceScenario
-            ? ["b", "c"].map((id) => ({
-                teamMember: { id, displayName: `Member ${id}` },
+          ...(options.performanceScenario || options.lazyMembers
+            ? Array.from({ length: (options.lazyMembers ?? 3) - 1 }, (_, i) =>
+                String.fromCharCode(98 + i),
+              ).map((id) => ({
+                teamMember: {
+                  id,
+                  displayName: `Member ${id}`,
+                  uniqueName: `${id}@example.test`,
+                },
                 activities: [{ capacityPerDay: 6 }],
                 daysOff: [],
               }))
@@ -181,59 +205,71 @@ async function host(
         return;
       }
       json = {
-        workItems: options.performanceScenario
-          ? histories
-              .filter((history) => {
-                // Apply the historical predicates to actual snapshots, including moved-out work.
-                const everSprint = /EVER \[System.IterationPath\]/.test(
-                  body.query,
-                );
-                const everTask = /EVER \[System.WorkItemType\]/.test(
-                  body.query,
-                );
-                return (
-                  (!everSprint ||
-                    history.some(
-                      (r) =>
-                        r.fields["System.IterationPath"] === "Project\\Sprint",
-                    )) &&
-                  (!everTask ||
-                    history.some(
-                      (r) => r.fields["System.WorkItemType"] === "Task",
-                    ))
-                );
-              })
-              .map((history) => ({ id: history[0]!.id }))
-          : [{ id: 1 }],
+        workItems:
+          options.performanceScenario || options.lazyMembers
+            ? histories
+                .filter((history) => {
+                  // Apply the historical predicates to actual snapshots, including moved-out work.
+                  const everSprint = /EVER \[System.IterationPath\]/.test(
+                    body.query,
+                  );
+                  const everTask = /EVER \[System.WorkItemType\]/.test(
+                    body.query,
+                  );
+                  const account = /EVER \[System.AssignedTo\] = '([^']+)'/.exec(
+                    body.query,
+                  )?.[1];
+                  return (
+                    (!account ||
+                      history.some(
+                        (r) =>
+                          r.fields["System.AssignedTo"].uniqueName === account,
+                      )) &&
+                    (!everSprint ||
+                      history.some(
+                        (r) =>
+                          r.fields["System.IterationPath"] ===
+                          "Project\\Sprint",
+                      )) &&
+                    (!everTask ||
+                      history.some(
+                        (r) => r.fields["System.WorkItemType"] === "Task",
+                      ))
+                  );
+                })
+                .map((history) => ({ id: history[0]!.id }))
+            : [{ id: 1 }],
       };
-    } else if (path.endsWith("/revisions"))
+    } else if (path.endsWith("/revisions")) {
+      await options.beforeHistory?.(Number(path.split("/").at(-2)));
       json = {
-        value: options.performanceScenario
-          ? histories[Number(path.split("/").at(-2)) - 1]
-          : [
-              {
-                id: 1,
-                rev: 1,
-                fields: {
-                  "System.ChangedDate": "2026-12-06T01:00:00Z",
-                  "System.WorkItemType": "Task",
-                  "System.IterationPath": "Project\\Sprint",
-                  "System.AreaPath": "Project",
-                  "System.AssignedTo": {
-                    id: "a",
-                    displayName: "Sample Member",
+        value:
+          options.performanceScenario || options.lazyMembers
+            ? histories[Number(path.split("/").at(-2)) - 1]
+            : [
+                {
+                  id: 1,
+                  rev: 1,
+                  fields: {
+                    "System.ChangedDate": "2026-12-06T01:00:00Z",
+                    "System.WorkItemType": "Task",
+                    "System.IterationPath": "Project\\Sprint",
+                    "System.AreaPath": "Project",
+                    "System.AssignedTo": {
+                      id: "a",
+                      displayName: "Sample Member",
+                    },
+                    "Microsoft.VSTS.Scheduling.RemainingWork": options.blankWork
+                      ? null
+                      : 10,
+                    "Microsoft.VSTS.Scheduling.CompletedWork": options.blankWork
+                      ? null
+                      : 0,
                   },
-                  "Microsoft.VSTS.Scheduling.RemainingWork": options.blankWork
-                    ? null
-                    : 10,
-                  "Microsoft.VSTS.Scheduling.CompletedWork": options.blankWork
-                    ? null
-                    : 0,
                 },
-              },
-            ],
+              ],
       };
-    else throw new Error("Unexpected mocked API path: " + path);
+    } else throw new Error("Unexpected mocked API path: " + path);
     if (path.endsWith("/revisions") && options.completedStage) {
       const response = json as {
         value: { id: number; rev: number; fields: Record<string, unknown> }[];
@@ -685,8 +721,8 @@ test("a three-member two-week widget avoids unrelated histories and duplicate ho
   await expect(page.locator(".compact-value").nth(0)).toContainText("40.0 h");
   await expect(page.locator(".compact-value").nth(1)).toContainText("40.0 h");
   await expect(page.locator(".compact-value").nth(2)).toContainText("30.0 h");
-  // 7 metadata/query calls + 12 histories; the previous broad query fetched 323 histories (330 total).
-  expect(requests).toHaveLength(19);
+  // All three are visible: 6 metadata + 3 member queries + 12 shared histories.
+  expect(requests).toHaveLength(21);
   const histories = requests.filter((r) => r.path.endsWith("/revisions"));
   expect(histories).toHaveLength(12);
   expect(histories.some((r) => r.path.includes("/workitems/12/"))).toBe(true);
@@ -697,9 +733,229 @@ test("a three-member two-week widget avoids unrelated histories and duplicate ho
       customSettings: { data },
     });
   }, data);
-  expect(requests).toHaveLength(38);
+  await expect(page.locator(".compact-value")).toHaveCount(3);
+  expect(requests).toHaveLength(42);
   await expect(page.locator(".burndown-card")).toHaveCount(3);
 });
+test("widget fetches visible members and a small lookahead, shares transfers and preserves charts on scrolling back", async ({
+  page,
+}, testInfo) => {
+  await page.setViewportSize({ width: 640, height: 320 });
+  await page.clock.install({ time: new Date("2026-12-16T12:00:00Z") });
+  const requests = await host(page, { lazyMembers: 10 });
+  await page.goto("/?view=widget");
+  await page.waitForFunction(() =>
+    Boolean((window as any).pulseHost?.implementation),
+  );
+  const data = JSON.stringify({
+    ...defaults,
+    teamId: "team",
+    iterationId: "sprint",
+  });
+  await page.evaluate(
+    async (data) =>
+      (window as any).pulseHost.implementation.load({
+        customSettings: { data },
+      }),
+    data,
+  );
+  const slot = (id: string) =>
+    page.locator(`.lazy-member-slot[data-member-id="${id}"]`);
+  await expect(slot("a").locator(".compact-value")).toContainText("30.0 h");
+  await expect(slot("b").locator(".compact-value")).toContainText("40.0 h");
+  await expect(slot("c").locator(".compact-value")).toContainText("40.0 h");
+  await expect(page.locator('.lazy-member-slot[aria-busy="true"]')).toHaveCount(
+    0,
+  );
+  await expect(slot("j").locator(".member-placeholder")).toContainText(
+    "Loads when in view",
+  );
+  await expect(slot("j").locator(".actual-line, .compact-value")).toHaveCount(
+    0,
+  );
+  const initialHistories = requests.filter((r) =>
+    r.path.endsWith("/revisions"),
+  );
+  expect(initialHistories).toHaveLength(12); // full report needs all 40 Task histories
+  expect(requests).toHaveLength(21); // eager path: 6 metadata + 1 query + 40 histories = 47
+  const initialRequests = requests.length;
+  expect(initialHistories.some((r) => r.path.includes("/workitems/10/"))).toBe(
+    false,
+  );
+  const firstLine = slot("a").locator(".actual-line");
+  const before = await firstLine.getAttribute("d");
+  await page.screenshot({ path: "artifacts/lazy-widget-initial.png" });
+  await page.locator(".widget-content").evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(slot("j").locator(".compact-value")).toContainText("2000.0 h");
+  await expect(page.locator(".lazy-burndowns > .compact-axis")).toContainText(
+    "2000",
+  );
+  expect(await firstLine.getAttribute("d")).not.toBe(before);
+  expect(
+    requests.filter((r) => r.path.includes("/workitems/1/revisions")),
+  ).toHaveLength(1);
+  await page.locator(".widget-content").evaluate((el) => {
+    el.scrollTop = 0;
+  });
+  await expect(slot("a").locator(".compact-value")).toContainText("30.0 h");
+  await slot("a").locator(".expand-chart").click();
+  await expect(page.locator(".member-chart-dialog")).toBeVisible();
+  await expect(
+    page.locator(".member-chart-dialog .member-daily-table"),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  // No repeated histories when returning to previously loaded cards.
+  const paths = requests
+    .filter((r) => r.path.endsWith("/revisions"))
+    .map((r) => r.path);
+  expect(new Set(paths).size).toBe(paths.length);
+  const beforeRefresh = requests.filter((r) =>
+    r.path.includes("/workitems/1/revisions"),
+  ).length;
+  await page.locator(".widget-refresh").click();
+  await expect(slot("a").locator(".compact-value")).toContainText("30.0 h");
+  expect(
+    requests.filter((r) => r.path.includes("/workitems/1/revisions")),
+  ).toHaveLength(beforeRefresh + 1);
+  await expect(slot("j").locator(".member-placeholder")).toHaveCount(1);
+  // The widget's unchanged eager table path supplies a measured full-load baseline.
+  const beforeEager = requests.length;
+  await page.evaluate(
+    async (data) =>
+      (window as any).pulseHost.implementation.reload({
+        customSettings: { data },
+      }),
+    JSON.stringify({
+      ...defaults,
+      teamId: "team",
+      iterationId: "sprint",
+      display: "table",
+    }),
+  );
+  await expect(page.locator(".widget-content tbody tr")).toHaveCount(10);
+  const eagerRequests = requests.length - beforeEager;
+  expect(eagerRequests).toBe(47);
+  await testInfo.attach("lazy-request-metrics", {
+    body: JSON.stringify({
+      viewport: "640x320",
+      members: 10,
+      tasks: 40,
+      initialMembers: 3,
+      initialHistories: initialHistories.length,
+      initialRequests,
+      eagerRequests,
+    }),
+    contentType: "application/json",
+  });
+});
+
+test("a slow member does not block the first graph and refreshed sessions ignore its late response", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 640, height: 400 });
+  await page.clock.install({ time: new Date("2026-12-16T12:00:00Z") });
+  let release: (() => void) | undefined;
+  let block = true;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await host(page, {
+    performanceScenario: true,
+    beforeHistory: async (id) => {
+      if (block && id === 2) await gate;
+    },
+  });
+  await page.goto("/?view=widget");
+  await page.waitForFunction(() =>
+    Boolean((window as any).pulseHost?.implementation),
+  );
+  const data = JSON.stringify({
+    ...defaults,
+    teamId: "team",
+    iterationId: "sprint",
+  });
+  await page.evaluate(
+    async (data) =>
+      (window as any).pulseHost.implementation.load({
+        customSettings: { data },
+      }),
+    data,
+  );
+  await expect(
+    page.locator('.lazy-member-slot[data-member-id="a"] .compact-value'),
+  ).toContainText("40.0 h");
+  await expect(
+    page.locator('.lazy-member-slot[data-member-id="b"]'),
+  ).toHaveAttribute("aria-busy", "true");
+  // Replace the session with one selected member before the old response arrives.
+  await page.evaluate(
+    async (data) =>
+      (window as any).pulseHost.implementation.reload({
+        customSettings: { data },
+      }),
+    JSON.stringify({
+      ...defaults,
+      teamId: "team",
+      iterationId: "sprint",
+      memberId: "c",
+    }),
+  );
+  await expect(page.locator(".lazy-member-slot")).toHaveCount(1);
+  await expect(page.locator(".compact-value")).toContainText("30.0 h");
+  block = false;
+  release!();
+  await expect(page.locator(".lazy-member-slot")).toHaveAttribute(
+    "data-member-id",
+    "c",
+  );
+  await expect(page.locator(".compact-value")).toContainText("30.0 h");
+});
+
+test("a failed lazy member retries locally while other charts remain usable", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 640, height: 400 });
+  await page.clock.install({ time: new Date("2026-12-16T12:00:00Z") });
+  const requests = await host(page, { performanceScenario: true });
+  let fail = true;
+  await page.route("**/workitems/2/revisions?*", (route) =>
+    fail
+      ? route.fulfill({
+          status: 403,
+          json: {},
+          headers: { "Access-Control-Allow-Origin": "*" },
+        })
+      : route.fallback(),
+  );
+  await page.goto("/?view=widget");
+  await page.waitForFunction(() =>
+    Boolean((window as any).pulseHost?.implementation),
+  );
+  await page.evaluate(
+    async (data) =>
+      (window as any).pulseHost.implementation.load({
+        customSettings: { data },
+      }),
+    JSON.stringify({ ...defaults, teamId: "team", iterationId: "sprint" }),
+  );
+  const a = page.locator('.lazy-member-slot[data-member-id="a"]');
+  const b = page.locator('.lazy-member-slot[data-member-id="b"]');
+  await expect(a.locator(".compact-value")).toContainText("40.0 h");
+  await expect(b.getByRole("alert")).toContainText("403");
+  await expect(b.locator(".actual-line, .compact-value")).toHaveCount(0);
+  const aRequests = requests.filter((r) =>
+    r.path.includes("/workitems/1/revisions"),
+  ).length;
+  fail = false;
+  await b.getByRole("button", { name: "Refresh", exact: true }).click();
+  await expect(b.locator(".compact-value")).toContainText("40.0 h");
+  expect(
+    requests.filter((r) => r.path.includes("/workitems/1/revisions")),
+  ).toHaveLength(aRequests);
+});
+
 test("host configuration saves automatic time zones and the widget reloads with a capped plot and refresh icon", async ({
   page,
 }) => {

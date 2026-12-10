@@ -1,6 +1,7 @@
 export type LanguagePreference = "auto" | "ja" | "en";
 export type Language = "ja" | "en";
 const english: Record<string, string> = {
+  "表示時に読み込みます。": "Loads when in view.",
   "Azure DevOpsから開いてください。": "Open this extension from Azure DevOps.",
   日: "Days",
   メンバーごとの残作業とキャパシティ:

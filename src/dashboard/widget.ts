@@ -14,6 +14,7 @@ export function renderWidget(
   settings: Settings,
   data: PulseData = demoData(),
   refresh?: () => unknown | Promise<unknown>,
+  deferMembers = false,
 ): HTMLElement {
   const { asOf, calendar, capacities, days, members, revisions } = data;
   const widget = document.createElement("section");
@@ -35,16 +36,18 @@ export function renderWidget(
       !members.has(settings.memberId) ||
       settings.memberId === id,
   );
-  const charts = buildBurndowns({
-    idealCapacityPercent: settings.idealCapacityPercent,
-    revisions,
-    days,
-    members,
-    calendar,
-    capacities,
-    asOf,
-    timeZone: settings.timeZone,
-  });
+  const charts = deferMembers
+    ? []
+    : buildBurndowns({
+        idealCapacityPercent: settings.idealCapacityPercent,
+        revisions,
+        days,
+        members,
+        calendar,
+        capacities,
+        asOf,
+        timeZone: settings.timeZone,
+      });
   for (const chart of charts)
     if (chart.memberId === "unassigned") chart.name = t("未割当");
   const subtitle = document.createElement("span");
@@ -76,6 +79,10 @@ export function renderWidget(
   }
   const content = document.createElement("div");
   content.className = "widget-content";
+  if (deferMembers) {
+    widget.append(header, content);
+    return widget;
+  }
   if (!members.size) {
     content.textContent = t(
       "このSprintには日あたりのCapacityが設定されたメンバーがいません。",

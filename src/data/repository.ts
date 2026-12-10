@@ -27,4 +27,13 @@ export interface PulseRepository {
   iterations(teamId: string): Promise<Iteration[]>;
   members(teamId: string, iterationId?: string): Promise<Choice[]>;
   load(settings: Settings): Promise<PulseData>;
+  openWidget?(settings: Settings): Promise<WidgetSession>;
+}
+
+/** One immutable report cutoff; histories live only until refresh/disposal. */
+export interface WidgetSession {
+  data: PulseData;
+  signal: AbortSignal;
+  loadMember(id: string): Promise<PulseData>;
+  dispose(): void;
 }

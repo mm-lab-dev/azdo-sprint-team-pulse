@@ -37,5 +37,10 @@ export function responsivePlot(
   host.className = className;
   host.renderSize = (width, height) =>
     host.replaceChildren(render(width, height));
+  host.addEventListener("pulse-redraw", () => {
+    const { width, height } = host.getBoundingClientRect();
+    if (host.isConnected && width > 20 && height > 16)
+      host.renderSize?.(width, height);
+  });
   return host;
 }

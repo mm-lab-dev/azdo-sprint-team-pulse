@@ -12,7 +12,9 @@ This is a release candidate. Before a public Marketplace release, share/install 
 2. Open configuration and select a team and Sprint, or enable **Follow the current Sprint**.
 3. Choose members, table/chart, language and effort units, then save. Refresh data using the widget's upper-right icon.
 
-Each widget chart has the member name on top, with Remaining Work, ideal value and details on the right. The chart fills the width below; multiple members are stacked vertically.
+Each widget chart has the member name on top, with Remaining Work, capacity ratio and details on the right. The chart fills the width below; multiple members are stacked vertically.
+
+Live chart widgets load members in view plus roughly one card ahead. Unloaded cards show a waiting state; returning to a loaded card does not fetch it again. Shared axes update as more members load. The refresh icon starts a fresh load. Table widgets and the main report still load together.
 
 Open **Boards → Sprint Team Pulse** for each member's charts and daily table together. The toolbar selects a team and Sprint; the current host team (or first team) and current Sprint are selected automatically, falling back to the next or last Sprint. Language is in the page header; refresh is beside the Sprint controls. Filters offer member checkboxes with **Select all / Clear all** and chart styles. Effort units are under **Display options**. Filters are remembered per organization, project, user and team. Hover or focus a chart date for values; select it for hourly changes. Detail dialogs keep their title and X close button visible while scrolling.
 

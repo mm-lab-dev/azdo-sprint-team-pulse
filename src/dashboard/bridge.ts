@@ -24,6 +24,8 @@ import {
 } from "./settings";
 import { ConfigurationPanel, resolveSprint } from "./configuration";
 import { renderWidget } from "./widget";
+import { renderLazyWidget } from "./lazy-widget";
+import type { WidgetSession } from "../data/repository";
 import type { PreferenceScope } from "../features/hub-preferences";
 import { hostTimeZone } from "../features/host-settings";
 import { applyHostTheme, watchHostTheme } from "../features/host-theme";
@@ -66,6 +68,7 @@ export async function connect(configuration: boolean, root: HTMLElement) {
   let panel: ConfigurationPanel | undefined;
   let resize: ResizeObserver | undefined;
   let request = 0;
+  let session: WidgetSession | undefined;
   let activeLoad:
     { key: string; promise: ReturnType<typeof performLoad> } | undefined;
   const widgetLoad = (widget: WidgetSettings) => {
@@ -81,6 +84,8 @@ export async function connect(configuration: boolean, root: HTMLElement) {
   };
   const performLoad = async (widget: WidgetSettings) => {
     const generation = ++request;
+    session?.dispose();
+    session = undefined;
     try {
       const saved = parseSettings(widget.customSettings?.data ?? "");
       const settings = {
@@ -95,6 +100,19 @@ export async function connect(configuration: boolean, root: HTMLElement) {
       }
       root.textContent = t("読み込み中…");
       const resolved = await resolveSprint(live, settings);
+      if (generation !== request) return WidgetStatusHelper.Success();
+      if (resolved.display === "chart") {
+        const opened = await live.openWidget(resolved);
+        if (generation !== request) {
+          opened.dispose();
+          return WidgetStatusHelper.Success();
+        }
+        session = opened;
+        root.replaceChildren(
+          renderLazyWidget(resolved, opened, () => widgetLoad(widget)),
+        );
+        return WidgetStatusHelper.Success();
+      }
       const data = await live.load(resolved);
       if (generation === request)
         root.replaceChildren(
